@@ -887,11 +887,11 @@ async function gConnectLoad(){
     const titles=(meta.sheets||[]).map(s=>s.properties.title);
     const ranges=titles.map(t=>'ranges='+encodeURIComponent("'"+t.replace(/'/g,"''")+"'!A1:AZ400")).join('&');
     const vals=await gApi('https://sheets.googleapis.com/v4/spreadsheets/'+ssid+'/values:batchGet?'+ranges+'&majorDimension=ROWS');
-    const wb=XLSX.utils.book_new();let ok=0;
-    (vals.valueRanges||[]).forEach((vr,i)=>{const aoa=vr.values||[];if(aoa.length){XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),titles[i].slice(0,31));ok++;}});
+    const wb=XLSX.utils.book_new();let ok=0;const titleMap={};
+    (vals.valueRanges||[]).forEach((vr,i)=>{const aoa=vr.values||[];if(aoa.length){const nm=titles[i].slice(0,31);XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),nm);titleMap[nm.trim()]=titles[i];ok++;}});
     if(!ok)throw new Error('No data rows were returned from the sheet.');
     if(ingest(wb,'Google (live sync)')){
-      MODEL.google={ssid,connected:true};
+      MODEL.google={ssid,connected:true,titleMap};
       setSync('● Live sync on','var(--brand)');
       $('#gModal').classList.add('hidden');
     }
@@ -900,11 +900,12 @@ async function gConnectLoad(){
 }
 async function pushEditToGoogle(suite,r){
   const ssid=MODEL.google.ssid,data=[];
-  if(suite.col.by<0){suite.col.by=suite.width;data.push({range:a1(suite.name,suite.hdrIdx,suite.col.by),values:[['Tested By']]});}
-  if(suite.col.on<0){suite.col.on=(suite.col.by===suite.width?suite.width+1:suite.width);data.push({range:a1(suite.name,suite.hdrIdx,suite.col.on),values:[['Tested On']]});}
-  data.push({range:a1(suite.name,r._r,suite.col.res),values:[[EXPORT_VAL[r.result]!==undefined?EXPORT_VAL[r.result]:r.result]]});
-  data.push({range:a1(suite.name,r._r,suite.col.by),values:[[r.testedBy||'']]});
-  data.push({range:a1(suite.name,r._r,suite.col.on),values:[[r.testedOn||'']]});
+  const gname=(MODEL.google.titleMap&&MODEL.google.titleMap[suite.name])||suite.name;
+  if(suite.col.by<0){suite.col.by=suite.width;data.push({range:a1(gname,suite.hdrIdx,suite.col.by),values:[['Tested By']]});}
+  if(suite.col.on<0){suite.col.on=(suite.col.by===suite.width?suite.width+1:suite.width);data.push({range:a1(gname,suite.hdrIdx,suite.col.on),values:[['Tested On']]});}
+  data.push({range:a1(gname,r._r,suite.col.res),values:[[EXPORT_VAL[r.result]!==undefined?EXPORT_VAL[r.result]:r.result]]});
+  data.push({range:a1(gname,r._r,suite.col.by),values:[[r.testedBy||'']]});
+  data.push({range:a1(gname,r._r,suite.col.on),values:[[r.testedOn||'']]});
   setSync('● Saving…','var(--accent)');
   await gApi('https://sheets.googleapis.com/v4/spreadsheets/'+ssid+'/values:batchUpdate',
     {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({valueInputOption:'RAW',data})});
