@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Afiya Health — QA Report</title>
+<script src="lib/xlsx.full.min.js"></script>
+<script src="lib/chart.umd.min.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<!-- Firebase (compat) — only used if FIREBASE_CONFIG is filled below -->
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<style>
+  :root{
+    --bg:#090c11; --panel:#131a22; --ink:#e9f1ea; --muted:#90a4a4; --line:#273542;
+    --brand:#19b562; --brand-dk:#128a4a; --accent:#f59e0b; --accent-dk:#d97706;
+    --pass:#19b562; --fail:#ef4444; --blocked:#f59e0b; --nt:#6b7f8c; --other:#38bdf8;
+    --pass-bg:#0f2c1c; --fail-bg:#2c1414; --blocked-bg:#30260f; --nt-bg:#1b2630; --other-bg:#0c2a36;
+    --shadow:0 6px 24px rgba(0,0,0,.45);
+  }
+  *{box-sizing:border-box}
+  html,body{min-height:100%}
+  body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--ink);font-size:14px;
+    background:
+      radial-gradient(1100px 520px at 7% -8%, rgba(25,181,98,.17), transparent 58%),
+      radial-gradient(950px 480px at 108% 3%, rgba(245,158,11,.14), transparent 55%),
+      radial-gradient(800px 600px at 50% 120%, rgba(25,181,98,.10), transparent 60%),
+      linear-gradient(180deg,#0b1016,#090c11 55%);
+    background-attachment:fixed;}
+  body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.6;
+    background-image:radial-gradient(rgba(255,255,255,.04) 1px, transparent 1px);background-size:24px 24px;}
+  header.app{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+    padding:12px 20px;background:rgba(17,24,31,.82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--line);box-shadow:var(--shadow)}
+  .logo{width:40px;height:40px;flex:0 0 auto;filter:drop-shadow(0 2px 7px rgba(25,181,98,.4))}
+  .logo svg{width:100%;height:100%;display:block}
+  .title h1{font-size:16px;margin:0;line-height:1.1}
+  .title p{margin:1px 0 0;font-size:11.5px;color:var(--muted)}
+  .spacer{flex:1}
+  .meta-chip{font-size:11.5px;color:var(--muted);background:var(--bg);border:1px solid var(--line);
+    padding:5px 9px;border-radius:7px;white-space:nowrap}
+  .user-chip{display:flex;align-items:center;gap:7px;font-size:12.5px;background:var(--bg);border:1px solid var(--line);padding:4px 10px;border-radius:999px}
+  .avatar{width:22px;height:22px;border-radius:50%;background:var(--brand);color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+  button,.btn{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink);
+    padding:7px 13px;border-radius:8px;transition:.15s}
+  button:hover{border-color:var(--brand)}
+  .btn-primary{background:var(--brand);border-color:var(--brand);color:#06130b;font-weight:700}
+  .btn-primary:hover{background:var(--brand-dk)}
+  .btn-sm{padding:5px 10px;font-size:12.5px}
+  #linkBtn{border-color:var(--accent);color:var(--accent);font-weight:600}
+  #linkBtn:hover{background:var(--accent);color:#1a1205}
+  #gsyncBtn{border-color:var(--brand);color:var(--brand);font-weight:600}
+  #gsyncBtn:hover{background:var(--brand);color:#06130b}
+  .btn-danger{color:var(--fail);border-color:var(--fail)}
+
+  nav.tabs{display:flex;gap:4px;padding:10px 20px 0;background:rgba(17,24,31,.55);border-bottom:1px solid var(--line)}
+  nav.tabs button{border:none;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);
+    padding:9px 14px;font-weight:600}
+  nav.tabs button.active{color:var(--brand);border-bottom-color:var(--brand)}
+  main{padding:20px;max-width:1280px;margin:0 auto}
+
+  /* login */
+  #login{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:20px;
+    background:
+      radial-gradient(820px 520px at 50% -12%, rgba(25,181,98,.20), transparent 60%),
+      radial-gradient(720px 520px at 92% 108%, rgba(245,158,11,.16), transparent 55%),
+      linear-gradient(180deg,#0b1016,#070a0e)}
+  #login::after{content:"";position:absolute;width:420px;height:420px;border-radius:50%;
+    background:radial-gradient(circle, rgba(25,181,98,.10), transparent 70%);filter:blur(10px);z-index:0}
+  .login-card{position:relative;z-index:1;background:rgba(19,26,34,.92);border:1px solid var(--line);
+    border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.6);width:100%;max-width:370px;padding:30px}
+  .login-card .logo{width:64px;height:64px;margin:2px auto 16px}
+  .login-card h2{margin:0 0 4px;text-align:center;font-size:19px}
+  .login-card .sub{margin:0 0 20px;text-align:center;color:var(--muted);font-size:12.5px}
+  .field{margin-bottom:12px}
+  .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+  .field input{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:inherit}
+  .err{color:var(--fail);font-size:12.5px;min-height:16px;margin:2px 0 8px}
+  .hint{font-size:11px;color:var(--muted);text-align:center;margin-top:14px;line-height:1.5}
+
+  /* modal */
+  .modal{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,.55);padding:20px}
+  .modal-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;width:100%;max-width:560px;max-height:85vh;overflow:auto;padding:22px}
+  .modal-card h3{margin:0 0 14px}
+  .row-user{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+  .role-pill{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--other-bg);color:var(--other)}
+  .role-pill.admin{background:var(--blocked-bg);color:var(--blocked)}
+
+  /* dropzone */
+  #drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+    min-height:60vh;border:2px dashed var(--line);border-radius:16px;background:rgba(19,26,34,.78);text-align:center;padding:30px}
+  #drop.drag{border-color:var(--brand);background:var(--other-bg)}
+  #drop .big{font-size:40px}
+  #drop h2{margin:0;font-size:20px}
+  #drop p{margin:0;color:var(--muted);max-width:460px}
+
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow)}
+  .kpi .n{font-size:26px;font-weight:800;line-height:1}
+  .kpi .l{font-size:12px;color:var(--muted);margin-top:6px}
+  .kpi .bar{height:5px;border-radius:3px;margin-top:10px;background:var(--line)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media (max-width:860px){.grid2{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;box-shadow:var(--shadow);margin-bottom:16px}
+  .card h3{margin:0 0 12px;font-size:14px}
+  .chart-wrap{position:relative;height:300px}
+
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+  select,input[type=search]{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+  input[type=search]{min-width:220px;flex:1}
+  .chip{padding:6px 11px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-size:12.5px;font-weight:600;cursor:pointer}
+  .chip.active{color:#fff}
+  .chip.all.active{background:var(--brand);border-color:var(--brand)}
+  .chip.Pass.active{background:var(--pass);border-color:var(--pass)}
+  .chip.Fail.active{background:var(--fail);border-color:var(--fail)}
+  .chip.Blocked.active{background:var(--blocked);border-color:var(--blocked)}
+  .chip.NT.active{background:var(--nt);border-color:var(--nt)}
+
+  table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  th,td{text-align:left;padding:9px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:#0f151b;font-size:11.5px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted)}
+  th.sortable{cursor:pointer;user-select:none;white-space:nowrap}
+  th.sortable:hover{color:var(--ink)}
+  th .arr{color:var(--accent);font-size:10px;margin-left:3px}
+  td{font-size:13px}
+  tr:last-child td{border-bottom:none}
+  td.id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;white-space:nowrap}
+  td.rem{color:var(--muted);font-size:12px;max-width:420px}
+  .badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap}
+  .b-Pass{background:var(--pass-bg);color:var(--pass)} .b-Fail{background:var(--fail-bg);color:var(--fail)}
+  .b-Blocked{background:var(--blocked-bg);color:var(--blocked)} .b-NT{background:var(--nt-bg);color:var(--nt)}
+  .b-Other{background:var(--other-bg);color:var(--other)} .b-Blank{background:var(--nt-bg);color:var(--muted)}
+  .sev-Critical,.sev-Blocker{background:var(--fail-bg);color:var(--fail)} .sev-High{background:var(--blocked-bg);color:var(--blocked)}
+  .sev-Medium{background:var(--other-bg);color:var(--other)} .sev-Low{background:var(--nt-bg);color:var(--nt)}
+  tr[data-sev="Critical"]{box-shadow:inset 4px 0 0 var(--fail)}
+  tr[data-sev="High"]{box-shadow:inset 4px 0 0 var(--blocked)}
+  tr[data-sev="Medium"]{box-shadow:inset 4px 0 0 var(--other)}
+  tr[data-sev="Low"]{box-shadow:inset 4px 0 0 var(--nt)}
+  .tag{display:inline-block;padding:2px 8px;border-radius:6px;background:var(--bg);border:1px solid var(--line);font-size:11px;color:var(--muted);white-space:nowrap}
+  .status-badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+  .st-open{background:var(--fail-bg);color:var(--fail)} .st-closed{background:var(--pass-bg);color:var(--pass)} .st-progress{background:var(--blocked-bg);color:var(--blocked)}
+  .sev-chip{cursor:pointer}
+  #bugTable td.rem div{margin-bottom:3px}
+  select.res-edit{padding:3px 6px;border-radius:7px;font-size:12px;font-weight:700}
+  .edited{box-shadow:inset 3px 0 0 var(--brand)}
+  .by{font-size:11.5px;color:var(--muted);white-space:nowrap}
+  .count-note{color:var(--muted);font-size:12.5px;margin:0 0 10px}
+  .hidden{display:none !important}
+  footer{color:var(--muted);font-size:11.5px;text-align:center;padding:24px}
+  a{color:var(--brand)}
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="login">
+  <form class="login-card" id="loginForm" autocomplete="off">
+    <div class="logo"><svg viewBox="0 0 48 48" aria-label="QA"><rect x="3" y="3" width="42" height="42" rx="12" fill="#19b562"/><path d="M12.5 25 l6.5 6.5 L34.5 15.5" fill="none" stroke="#fff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="37.5" cy="12" r="4.8" fill="#f59e0b"/></svg></div>
+    <h2>Afiya QA</h2>
+    <p class="sub">Sign in to record test results</p>
+    <div class="field"><label>Username</label><input id="lu" autocomplete="username" required></div>
+    <div class="field"><label>Password</label><input id="lp" type="password" autocomplete="current-password" required></div>
+    <div class="err" id="lerr"></div>
+    <button class="btn-primary" style="width:100%" type="submit">Sign in</button>
+    <p class="hint" id="loginHint"></p>
+  </form>
+</div>
+
+<!-- USER MANAGER -->
+<div id="userModal" class="modal hidden">
+  <div class="modal-card">
+    <div style="display:flex;align-items:center"><h3 style="flex:1;margin:0">Manage testers</h3><button class="btn-sm" id="closeUsers">Close</button></div>
+    <div id="userList" style="margin:14px 0"></div>
+    <div id="addTesterSection">
+    <h3 style="font-size:13px">Add tester</h3>
+    <div class="controls">
+      <input id="nuName" placeholder="Full name" style="padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)">
+      <input id="nuUser" placeholder="Username" style="padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)">
+      <input id="nuPass" placeholder="Password" style="padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)">
+      <select id="nuRole"><option value="tester">Tester</option><option value="admin">Admin</option></select>
+      <button class="btn-primary btn-sm" id="addUser">Add</button>
+    </div>
+    <div class="err" id="uerr"></div>
+    </div>
+  </div>
+</div>
+
+<!-- LOAD FROM LINK -->
+<div id="linkModal" class="modal hidden">
+  <div class="modal-card">
+    <div style="display:flex;align-items:center"><h3 style="flex:1;margin:0">🔗 Load from Google Sheet link</h3><button class="btn-sm" id="closeLink">Close</button></div>
+    <p style="color:var(--muted);font-size:12.5px;margin:10px 0;line-height:1.55">Paste your Google Sheet URL. The sheet must be shared <b>“Anyone with the link → Viewer”</b> (or you must be signed in to Google in this browser). Data is read straight into your browser — nothing passes through any server.</p>
+    <div class="field"><label>Google Sheet URL</label><input id="linkUrl" placeholder="https://docs.google.com/spreadsheets/d/..."></div>
+    <details style="margin:4px 0 10px"><summary style="cursor:pointer;color:var(--muted);font-size:12.5px">Advanced: which tabs to load</summary>
+      <textarea id="linkTabs" rows="5" style="width:100%;margin-top:8px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:inherit"></textarea>
+      <p style="color:var(--muted);font-size:11px;margin:4px 0 0">One tab name per line. Prefilled with your TT1 tabs — edit if your sheet is different.</p>
+    </details>
+    <div class="err" id="linkErr"></div>
+    <button class="btn-primary" id="connectBtn">Connect &amp; load</button>
+    <span id="linkStatus" style="margin-left:10px;color:var(--muted);font-size:12.5px"></span>
+  </div>
+</div>
+
+<!-- GOOGLE LIVE SYNC -->
+<div id="gModal" class="modal hidden">
+  <div class="modal-card">
+    <div style="display:flex;align-items:center"><h3 style="flex:1;margin:0">⚡ Live sync with Google Sheets</h3><button class="btn-sm" id="closeG">Close</button></div>
+    <p style="color:var(--muted);font-size:12.5px;margin:10px 0;line-height:1.55">Sign in with Google to read <b>and write</b> your sheet live — every result you set saves straight back to the cells (plus Tested By / Tested On). Needs a one-time Google OAuth Client ID (steps in README). Works on a deployed/https page or <b>http://localhost</b>, not a double-clicked file.</p>
+    <div class="field"><label>Google OAuth Client ID</label><input id="gClient" placeholder="1234-abcd.apps.googleusercontent.com"></div>
+    <div class="field"><label>Google Sheet URL</label><input id="gUrl" placeholder="https://docs.google.com/spreadsheets/d/..."></div>
+    <div class="err" id="gErr"></div>
+    <button class="btn-primary" id="gConnect">Sign in with Google &amp; load</button>
+    <span id="gStatus" style="margin-left:10px;color:var(--muted);font-size:12.5px"></span>
+  </div>
+</div>
+
+<!-- IMPORT TO CLOUD (admin) -->
+<div id="importModal" class="modal hidden">
+  <div class="modal-card">
+    <div style="display:flex;align-items:center"><h3 style="flex:1;margin:0">⬆ Import data to cloud</h3><button class="btn-sm" id="closeImport">Close</button></div>
+    <p style="color:var(--muted);font-size:12.5px;margin:10px 0;line-height:1.55">Upload your TT1 export (.xlsx / .csv) to load all test cases &amp; bugs into the shared Firestore database. Records with the same ID are updated (safe to re-run). Do this once to seed the cloud.</p>
+    <input type="file" id="importFile" accept=".xlsx,.xls,.csv">
+    <div id="importStatus" style="margin-top:12px;color:var(--muted);font-size:12.5px"></div>
+  </div>
+</div>
+
+<header class="app hidden" id="appHeader">
+  <div class="logo"><svg viewBox="0 0 48 48" aria-label="QA"><rect x="3" y="3" width="42" height="42" rx="12" fill="#19b562"/><path d="M12.5 25 l6.5 6.5 L34.5 15.5" fill="none" stroke="#fff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="37.5" cy="12" r="4.8" fill="#f59e0b"/></svg></div>
+  <div class="title"><h1>Afiya Health — QA Report</h1><p id="sub">Upload your TT1 file to view the QA dashboard</p></div>
+  <div class="spacer"></div>
+  <span class="meta-chip" id="buildChip"></span>
+  <span class="meta-chip" id="syncStatus" style="display:none"></span>
+  <button class="btn-sm" id="exportBtn" style="display:none">⬇ Download .xlsx</button>
+  <button class="btn-sm" id="importBtn" style="display:none">⬆ Import to cloud</button>
+  <button class="btn-sm" id="manageBtn" style="display:none">👥 Testers</button>
+  <button class="btn-sm" id="gsyncBtn">⚡ Live sync</button>
+  <button class="btn-sm" id="linkBtn">🔗 Load from link</button>
+  <button class="btn-primary btn-sm" id="uploadBtn">⬆ Upload file</button>
+  <span class="user-chip"><span class="avatar" id="av"></span><span id="whoami"></span></span>
+  <button class="btn-sm" id="logoutBtn">Logout</button>
+  <input type="file" id="file" accept=".xlsx,.xls,.csv" style="display:none">
+</header>
+
+<nav class="tabs hidden" id="nav">
+  <button data-view="overview" class="active">Overview</button>
+  <button data-view="cases">Test Cases</button>
+  <button data-view="bugs">Bugs</button>
+</nav>
+
+<main id="mainArea" class="hidden">
+  <section id="drop">
+    <div class="big">📊</div>
+    <h2>Drop your TT1 file here</h2>
+    <p>Export your Google Sheet as <b>.xlsx</b> (File → Download → Microsoft Excel) or <b>.csv</b>, then drop it here or click to browse. Everything stays private in your browser — nothing is uploaded to any server.</p>
+    <button class="btn-primary" id="browseBtn">Choose file</button>
+    <div style="margin-top:4px;color:var(--muted)">— or — <a href="#" id="dropLink">load directly from a Google Sheet link</a></div>
+  </section>
+
+  <section id="view-overview" class="view hidden">
+    <div class="kpis" id="kpis"></div>
+    <div class="grid2">
+      <div class="card"><h3>Result distribution</h3><div class="chart-wrap"><canvas id="cDonut"></canvas></div></div>
+      <div class="card"><h3>Coverage by Test Type</h3><div class="chart-wrap"><canvas id="cType"></canvas></div></div>
+    </div>
+    <div class="card"><h3>Results by test suite</h3><div class="chart-wrap" id="suiteWrap"><canvas id="cSuite"></canvas></div></div>
+    <div class="card"><h3>Bugs by severity</h3><div class="chart-wrap"><canvas id="cBugs"></canvas></div></div>
+  </section>
+
+  <section id="view-cases" class="view hidden">
+    <div class="controls">
+      <select id="caseSheet"></select>
+      <select id="caseType"><option value="__all">All test types</option></select>
+      <input type="search" id="caseSearch" placeholder="Search ID, title, category, remarks…">
+      <span class="chip all active" data-r="all">All</span>
+      <span class="chip Pass" data-r="Pass">Pass</span>
+      <span class="chip Fail" data-r="Fail">Fail</span>
+      <span class="chip Blocked" data-r="Blocked">Blocked</span>
+      <span class="chip NT" data-r="NT">Not Tested</span>
+    </div>
+    <p class="count-note" id="caseCount"></p>
+    <div style="overflow:auto"><table id="caseTable"></table></div>
+  </section>
+
+  <section id="view-bugs" class="view hidden">
+    <div class="controls">
+      <select id="bugSheet"></select>
+      <select id="bugModule"><option value="__all">All modules</option></select>
+      <select id="bugStatus"><option value="__all">All statuses</option></select>
+      <input type="search" id="bugSearch" placeholder="Search bugs…">
+    </div>
+    <div class="controls" id="bugSevChips"></div>
+    <p class="count-note" id="bugCount"></p>
+    <div style="overflow:auto"><table id="bugTable"></table></div>
+  </section>
+</main>
+<footer>Afiya Health QA · built by Claude · 100% client-side · <span id="foot"></span></footer>
+
+<script>
+const $ = s => document.querySelector(s);
+const el=(t,a={},h='')=>{const e=document.createElement(t);for(const k in a)e.setAttribute(k,a[k]);e.innerHTML=h;return e;};
+const norm=v=>(v==null?'':String(v)).trim();
+const esc=s=>(s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const today=()=>new Date().toISOString().slice(0,10);
+function normResult(v){const s=norm(v).toLowerCase();
+  if(!s)return'Blank';
+  if(/^(pass|passed|ok|p)$/.test(s))return'Pass';
+  if(/^(fail|failed|f|bug)$/.test(s))return'Fail';
+  if(/^(blocked|block|bl)$/.test(s))return'Blocked';
+  if(/^(nt|n\/t|not tested|not run|not executed|untested|na|n\/a)$/.test(s))return'NT';
+  if(/pass/.test(s))return'Pass'; if(/fail/.test(s))return'Fail';
+  if(/block/.test(s))return'Blocked'; if(/not\s*(tested|run)/.test(s))return'NT'; return'Other';}
+const EXPORT_VAL={Pass:'Pass',Fail:'Fail',Blocked:'Blocked',NT:'Not Tested',Other:'',Blank:''};
+function sevClass(v){const s=norm(v).toLowerCase();
+  if(/crit|block/.test(s))return'Critical'; if(/high/.test(s))return'High';
+  if(/med/.test(s))return'Medium'; if(/low|minor|trivial/.test(s))return'Low'; return'';}
+const R_COLORS={Pass:'#16a34a',Fail:'#dc2626',Blocked:'#d97706',NT:'#64748b',Other:'#0891b2',Blank:'#94a3b8'};
+const R_ORDER=['Pass','Fail','Blocked','NT','Other','Blank'];
+
+/* ============ FIREBASE CONFIG — fill this to turn on cloud multi-user mode ============ */
+const FIREBASE_CONFIG = {
+  /* Paste your Firebase config here (Firebase console → Project settings → Your apps → SDK setup & config).
+     Leave empty to keep the offline localStorage mode. Example keys: */
+  // apiKey:"AIza...", authDomain:"xxx.firebaseapp.com", projectId:"xxx",
+  // storageBucket:"xxx.appspot.com", messagingSenderId:"123", appId:"1:123:web:abc"
+};
+const ADMIN_EMAILS = ["ventibaali3@gmail.com"]; // these emails automatically get the admin role
+const CLOUD = !!(FIREBASE_CONFIG && FIREBASE_CONFIG.apiKey);
+let fbAuth=null, fbDb=null, fbUser=null, fbProfile=null, fbCasesUnsub=null, fbBugsUnsub=null, registerMode=false, pendingName='';
+if(CLOUD){ try{ firebase.initializeApp(FIREBASE_CONFIG); fbAuth=firebase.auth(); fbDb=firebase.firestore(); }catch(e){ console.error('Firebase init failed',e); } }
+function sid(s){return String(s).replace(/[\/#\[\]*?.]/g,'_').slice(0,200);}
+
+/* ============ CLOUD: auth (Firebase) ============ */
+function cloudInitAuth(){
+  $('#lu').type='email'; $('#lu').placeholder='you@example.com';
+  const lab=document.querySelector('#loginForm .field label'); if(lab)lab.textContent='Email';
+  $('#loginHint').innerHTML='New here? <a href="#" id="toReg">create an account</a> · <a href="#" id="toReset">forgot password?</a>';
+  const nameField=el('div',{class:'field',id:'regNameField'}); nameField.style.display='none';
+  nameField.innerHTML='<label>Full name</label><input id="regName" autocomplete="name">';
+  $('#loginForm').insertBefore(nameField, $('#loginForm .field'));
+  $('#loginForm').addEventListener('submit', cloudAuthSubmit);
+  $('#loginHint').addEventListener('click', e=>{
+    if(e.target.id==='toReg'){e.preventDefault(); setRegister(!registerMode);}
+    if(e.target.id==='toReset'){e.preventDefault(); cloudReset();}
+  });
+  $('#logoutBtn').onclick=()=>fbAuth.signOut();
+  $('#manageBtn').onclick=openCloudUsers; $('#closeUsers').onclick=()=>$('#userModal').classList.add('hidden');
+  // in cloud mode data comes from Firestore — hide the file/link/Google loaders (admin uses Import)
+  $('#uploadBtn').style.display='none'; $('#linkBtn').style.display='none'; $('#gsyncBtn').style.display='none';
+  fbAuth.onAuthStateChanged(async u=>{
+    if(u){ fbUser=u; try{ fbProfile=await loadOrCreateProfile(u);}catch(e){ fbProfile={n:u.email,email:u.email,role:'tester',uid:u.uid}; }
+      showApp(); startCloudData(); }
+    else { fbUser=null; fbProfile=null; if(fbCasesUnsub)fbCasesUnsub(); if(fbBugsUnsub)fbBugsUnsub();
+      $('#login').classList.remove('hidden'); $('#appHeader').classList.add('hidden'); $('#mainArea').classList.add('hidden'); }
+  });
+}
+function setRegister(on){ registerMode=on; $('#regNameField').style.display=on?'':'none';
+  document.querySelector('#loginForm button[type=submit]').textContent=on?'Create account':'Sign in'; $('#lerr').textContent=''; }
+async function cloudAuthSubmit(e){
+  e.preventDefault(); $('#lerr').textContent='';
+  const email=$('#lu').value.trim(), pass=$('#lp').value;
+  try{
+    if(registerMode){ pendingName=$('#regName').value.trim()||email.split('@')[0]; await fbAuth.createUserWithEmailAndPassword(email,pass); }
+    else { await fbAuth.signInWithEmailAndPassword(email,pass); }
+  }catch(err){ $('#lerr').textContent=cloudErr(err); }
+}
+async function cloudReset(){
+  const email=$('#lu').value.trim(); if(!email){$('#lerr').textContent='Type your email first, then click forgot password.';return;}
+  try{ await fbAuth.sendPasswordResetEmail(email); alert('Password reset email sent to '+email); }catch(err){ $('#lerr').textContent=cloudErr(err); }
+}
+function cloudErr(err){ const c=(err&&err.code)||'';
+  if(c.includes('email-already-in-use'))return'That email already has an account — sign in instead.';
+  if(c.includes('invalid-credential')||c.includes('wrong-password')||c.includes('user-not-found'))return'Wrong email or password.';
+  if(c.includes('weak-password'))return'Password must be at least 6 characters.';
+  if(c.includes('invalid-email'))return'That email address is not valid.';
+  if(c.includes('network'))return'Network error — check your connection.';
+  return (err&&err.message)||'Authentication error.'; }
+async function loadOrCreateProfile(u){
+  const ref=fbDb.collection('users').doc(u.uid); const snap=await ref.get();
+  const isAdminEmail=ADMIN_EMAILS.map(e=>e.toLowerCase()).includes((u.email||'').toLowerCase());
+  if(snap.exists){ const d=snap.data(); const role=isAdminEmail?'admin':(d.role||'tester');
+    if(isAdminEmail&&d.role!=='admin'){try{await ref.update({role:'admin'});}catch(e){}}
+    return {n:d.name||u.email,email:u.email,role,uid:u.uid}; }
+  const name=pendingName||u.displayName||(u.email||'user').split('@')[0]; const role=isAdminEmail?'admin':'tester';
+  try{ await ref.set({name,email:u.email,role,created:Date.now()}); }catch(e){} pendingName='';
+  return {n:name,email:u.email,role,uid:u.uid};
+}
+/* ============ CLOUD: data (Firestore, real-time) ============ */
+function startCloudData(){
+  if(fbCasesUnsub)fbCasesUnsub(); if(fbBugsUnsub)fbBugsUnsub();
+  let casesArr=[],bugsArr=[],gotC=false,gotB=false;
+  const rebuild=()=>{ if(gotC&&gotB) buildCloudModel(casesArr,bugsArr); };
+  fbCasesUnsub=fbDb.collection('cases').onSnapshot(s=>{casesArr=s.docs.map(d=>Object.assign({_docId:d.id},d.data()));gotC=true;rebuild();},e=>{console.error(e);alert('Cannot read cases: '+e.message);});
+  fbBugsUnsub=fbDb.collection('bugs').onSnapshot(s=>{bugsArr=s.docs.map(d=>Object.assign({_docId:d.id},d.data()));gotB=true;rebuild();},e=>console.error(e));
+  const cu=currentUser(); $('#importBtn').style.display=(cu&&cu.role==='admin')?'':'none';
+}
+function buildCloudModel(casesArr,bugsArr){
+  casesArr.sort((a,b)=>(a.order||0)-(b.order||0));
+  const sm={}; casesArr.forEach(c=>{(sm[c.suite]=sm[c.suite]||[]).push({_docId:c._docId,id:c.id,category:c.category||'',title:c.title||'',type:c.type||'',priority:c.priority||'',result:normResult(c.result),resultRaw:c.result||'',remarks:c.remarks||'',testedBy:c.testedBy||'',testedOn:c.testedOn||'',edited:!!c.testedBy});});
+  const suites=Object.keys(sm).map(name=>({name,rows:sm[name]}));
+  bugsArr.sort((a,b)=>(a.order||0)-(b.order||0));
+  const bm={}; bugsArr.forEach(b=>{const d=b.data||{};(bm[b.list]=bm[b.list]||[]).push(d);});
+  const bugs=Object.keys(bm).map(name=>{const rows=bm[name];const header=[];rows.forEach(r=>Object.keys(r).forEach(k=>{if(!header.includes(k))header.push(k);}));return{name,rows,header};});
+  MODEL={suites,bugs,cloud:true}; MODEL.agg=aggregate(MODEL);
+  $('#caseSheet').dataset.init='';$('#bugSheet').dataset.init='';$('#caseType').dataset.init='';$('#bugModule').dataset.init='';
+  $('#drop').classList.add('hidden');$('#nav').classList.remove('hidden');$('#exportBtn').style.display='';
+  $('#buildChip').textContent=`${MODEL.agg.total} cases · ${MODEL.agg.bugTotal} bugs`;
+  $('#sub').textContent='Cloud · live multi-user'; setSync('● Live · Firestore','var(--brand)');
+  const active=document.querySelector('nav.tabs button.active'); showView(active?active.dataset.view:'overview');
+}
+async function pushEditToCloud(row){
+  if(!row._docId)return;
+  setSync('● Saving…','var(--accent)');
+  await fbDb.collection('cases').doc(row._docId).update({result:row.resultRaw||EXPORT_VAL[row.result]||'',testedBy:row.testedBy||'',testedOn:row.testedOn||''});
+  setSync('● Saved ✓','var(--brand)'); setTimeout(()=>setSync('● Live · Firestore','var(--brand)'),1200);
+}
+/* ============ CLOUD: import (admin) ============ */
+function openImport(){ $('#importFile').value=''; $('#importStatus').textContent=''; $('#importModal').classList.remove('hidden'); }
+async function doImport(file){
+  if(!file)return; $('#importStatus').textContent='Reading file…';
+  const buf=await file.arrayBuffer(); const wb=XLSX.read(new Uint8Array(buf),{type:'array'}); const m=parseWorkbook(wb);
+  if(!m.suites.length&&!m.bugs.length){$('#importStatus').textContent='No recognisable test-case/bug data in that file.';return;}
+  try{
+    let n=0, batch=fbDb.batch(), ops=0, order=0;
+    const commit=async()=>{ if(ops){await batch.commit(); batch=fbDb.batch(); ops=0;} };
+    for(const s of m.suites){ for(const r of s.rows){
+      batch.set(fbDb.collection('cases').doc(sid(s.name+'__'+r.id)),{suite:s.name,id:r.id,category:r.category||'',title:r.title||'',type:r.type||'',priority:r.priority||'',result:r.resultRaw||'',remarks:r.remarks||'',testedBy:r.testedBy||'',testedOn:r.testedOn||'',order:order++},{merge:true});
+      ops++;n++; if(ops>=450){$('#importStatus').textContent='Writing… '+n;await commit();}
+    }}
+    order=0;
+    for(const b of m.bugs){ for(const r of b.rows){
+      const key=r['Bug ID']||r['ID']||r['Bug Id']||('row'+order);
+      batch.set(fbDb.collection('bugs').doc(sid(b.list+'__'+key+'__'+order)),{list:b.name,order:order++,data:r},{merge:true});
+      ops++;n++; if(ops>=450){$('#importStatus').textContent='Writing… '+n;await commit();}
+    }}
+    await commit();
+    $('#importStatus').textContent='Imported '+n+' records ✓'; setTimeout(()=>$('#importModal').classList.add('hidden'),1300);
+  }catch(e){ $('#importStatus').textContent='Import failed: '+(e.message||e); }
+}
+/* ============ CLOUD: users (admin) ============ */
+async function openCloudUsers(){
+  $('#addTesterSection').style.display='none';
+  $('#userModal').classList.remove('hidden');
+  const box=$('#userList'); box.innerHTML='Loading…';
+  try{
+    const snap=await fbDb.collection('users').get(); box.innerHTML='';
+    if(snap.empty) box.innerHTML='<p style="color:var(--muted)">No users yet. Testers appear here after they create an account.</p>';
+    snap.forEach(doc=>{ const u=doc.data();
+      const r=el('div',{class:'row-user'});
+      r.innerHTML=`<span class="avatar">${esc((u.name||'?').slice(0,1).toUpperCase())}</span>
+        <div style="flex:1"><b>${esc(u.name||'')}</b> <span style="color:var(--muted)">· ${esc(u.email||'')}</span></div>
+        <span class="role-pill ${u.role==='admin'?'admin':''}">${esc(u.role||'tester')}</span>`;
+      const btn=el('button',{class:'btn-sm'}, u.role==='admin'?'Make tester':'Make admin');
+      btn.onclick=async()=>{ try{await fbDb.collection('users').doc(doc.id).update({role:u.role==='admin'?'tester':'admin'}); openCloudUsers();}catch(e){alert('Could not change role: '+e.message);} };
+      r.appendChild(btn); box.appendChild(r);
+    });
+  }catch(e){ box.innerHTML='Could not load users: '+esc(e.message||''); }
+}
+function buildWbFromModel(){
+  const wb=XLSX.utils.book_new();
+  MODEL.suites.forEach(s=>{
+    const aoa=[['TC ID','Category','Title','Priority','Test Type','Test Result','Remarks','Tested By','Tested On']];
+    s.rows.forEach(r=>aoa.push([r.id,r.category,r.title,r.priority,r.type,EXPORT_VAL[r.result]!==undefined?EXPORT_VAL[r.result]:r.resultRaw,r.remarks,r.testedBy,r.testedOn]));
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),(s.name||'Cases').slice(0,31));
+  });
+  MODEL.bugs.forEach(b=>{ const hdr=b.header&&b.header.length?b.header:Object.keys(b.rows[0]||{});
+    const aoa=[hdr]; b.rows.forEach(r=>aoa.push(hdr.map(h=>r[h]||''))); XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),(b.name||'Bugs').slice(0,31)); });
+  return wb;
+}
+
+/* ============ AUTH (client-side, localStorage) ============ */
+const UKEY='afiya_qa_users', SKEY='afiya_qa_session';
+function getUsers(){let u;try{u=JSON.parse(localStorage.getItem(UKEY))}catch(e){}
+  if(!u||!u.length){u=[{u:'ventibaali3@gmail.com',n:'Admin',p:'12345678',role:'admin'}];localStorage.setItem(UKEY,JSON.stringify(u));}
+  return u;}
+function saveUsers(u){localStorage.setItem(UKEY,JSON.stringify(u));}
+function currentUser(){if(CLOUD)return fbProfile;try{return JSON.parse(sessionStorage.getItem(SKEY))}catch(e){return null;}}
+function doLogin(user,pass){
+  const m=getUsers().find(x=>x.u.toLowerCase()===user.toLowerCase()&&x.p===pass);
+  if(!m)return false;
+  sessionStorage.setItem(SKEY,JSON.stringify({u:m.u,n:m.n,role:m.role}));return true;}
+function logout(){if(CLOUD&&fbAuth){fbAuth.signOut();return;}sessionStorage.removeItem(SKEY);location.reload();}
+
+function showApp(){
+  const cu=currentUser();
+  $('#login').classList.add('hidden');
+  $('#appHeader').classList.remove('hidden'); $('#mainArea').classList.remove('hidden');
+  $('#whoami').textContent=cu.n+(cu.role==='admin'?' (admin)':'');
+  $('#av').textContent=(cu.n||'?').slice(0,1).toUpperCase();
+  $('#manageBtn').style.display=cu.role==='admin'?'':'none';
+}
+function initAuth(){
+  if(CLOUD){ cloudInitAuth(); return; }
+  const only=getUsers().length===1&&getUsers()[0].role==='admin';
+  $('#loginHint').innerHTML = only ? 'Sign in with the admin account, then open <b>Testers</b> to add your testers.' : 'Enter the credentials your admin gave you.';
+  if(currentUser()) showApp();
+  $('#loginForm').addEventListener('submit',e=>{e.preventDefault();
+    if(doLogin($('#lu').value.trim(),$('#lp').value)){showApp();}
+    else{$('#lerr').textContent='Wrong username or password.';}});
+  $('#logoutBtn').onclick=logout;
+  $('#manageBtn').onclick=openUsers; $('#closeUsers').onclick=()=>$('#userModal').classList.add('hidden');
+  $('#addUser').onclick=addUserFromForm;
+}
+function openUsers(){$('#addTesterSection').style.display='';renderUserList();$('#userModal').classList.remove('hidden');}
+function renderUserList(){
+  const box=$('#userList');box.innerHTML='';
+  getUsers().forEach((u,i)=>{
+    const r=el('div',{class:'row-user'});
+    r.innerHTML=`<span class="avatar">${esc((u.n||'?').slice(0,1).toUpperCase())}</span>
+      <div style="flex:1"><b>${esc(u.n)}</b> <span style="color:var(--muted)">· ${esc(u.u)}</span></div>
+      <span class="role-pill ${u.role==='admin'?'admin':''}">${esc(u.role)}</span>`;
+    const del=el('button',{class:'btn-sm btn-danger'},'Remove');
+    del.onclick=()=>{if(getUsers().length<=1)return alert('At least one account is required.');
+      const arr=getUsers().filter((_,j)=>j!==i);saveUsers(arr);renderUserList();};
+    r.appendChild(del);box.appendChild(r);
+  });
+}
+function addUserFromForm(){
+  const n=$('#nuName').value.trim(),u=$('#nuUser').value.trim(),p=$('#nuPass').value,role=$('#nuRole').value;
+  if(!n||!u||!p){$('#uerr').textContent='Fill name, username and password.';return;}
+  const arr=getUsers();
+  if(arr.some(x=>x.u.toLowerCase()===u.toLowerCase())){$('#uerr').textContent='That username already exists.';return;}
+  arr.push({u,n,p,role});saveUsers(arr);$('#uerr').textContent='';
+  $('#nuName').value=$('#nuUser').value=$('#nuPass').value='';renderUserList();
+}
+
+/* ============ DATA ============ */
+let MODEL=null, charts={};
+function parseWorkbook(wb){
+  const suites=[],bugs=[];
+  wb.SheetNames.forEach(name=>{
+    const ws=wb.Sheets[name];
+    const aoa=XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''});
+    if(!aoa.length)return;
+    let hdrIdx=-1,isCase=false,isBug=/bug/i.test(name);
+    for(let i=0;i<Math.min(12,aoa.length);i++){
+      const cells=aoa[i].map(c=>norm(c).toLowerCase());
+      if(cells.some(c=>c==='test result')){hdrIdx=i;isCase=true;break;}
+      if(isBug&&cells.some(c=>/severity|status|bug id|summary|^title$/.test(c))){hdrIdx=i;break;}
+    }
+    if(hdrIdx<0)return;
+    const hdr=aoa[hdrIdx].map(c=>norm(c));
+    const find=re=>hdr.findIndex(h=>re.test(h.toLowerCase()));
+    if(isCase){
+      const col={id:Math.max(0,find(/tc\s*id|test case id|^id$/)),cat:find(/category/),
+        title:find(/title|scenario/),pri:find(/priority/),res:find(/test result|^result$/),
+        rem:find(/remark|actual/),type:find(/test type/),
+        by:find(/tested by|executed by/),on:find(/tested on|test date|executed on/)};
+      const rows=[];
+      for(let i=hdrIdx+1;i<aoa.length;i++){const r=aoa[i];const id=norm(r[col.id]);if(!id)continue;
+        rows.push({_r:i,id,category:norm(r[col.cat]),title:norm(r[col.title]),priority:norm(r[col.pri]),
+          resultRaw:norm(r[col.res]),result:normResult(r[col.res]),remarks:norm(r[col.rem]),type:norm(r[col.type]),
+          testedBy:col.by>=0?norm(r[col.by]):'',testedOn:col.on>=0?norm(r[col.on]):'',edited:false});}
+      if(rows.length)suites.push({name:name.trim(),rows,hdrIdx,col,width:hdr.length});
+    }else{
+      const rows=[];
+      for(let i=hdrIdx+1;i<aoa.length;i++){const r=aoa[i];if(!norm(r[0]))continue;
+        const o={};hdr.forEach((h,j)=>{if(h)o[h]=norm(r[j]);});rows.push(o);}
+      if(rows.length)bugs.push({name:name.trim(),header:hdr.filter(Boolean),rows});
+    }
+  });
+  return{suites,bugs};
+}
+function aggregate(m){
+  const totals={Pass:0,Fail:0,Blocked:0,NT:0,Other:0,Blank:0};let total=0;const byType={};
+  m.suites.forEach(s=>{s.counts={Pass:0,Fail:0,Blocked:0,NT:0,Other:0,Blank:0};
+    s.rows.forEach(r=>{total++;totals[r.result]++;s.counts[r.result]++;
+      const t=r.type||'(unspecified)';byType[t]=(byType[t]||0)+1;});});
+  const passRate=(totals.Pass+totals.Fail)>0?Math.round(totals.Pass/(totals.Pass+totals.Fail)*100):0;
+  let bugTotal=0,bugSev={Critical:0,High:0,Medium:0,Low:0,Other:0};
+  m.bugs.forEach(b=>{const sk=Object.keys(b.rows[0]||{}).find(k=>/severity|priority/i.test(k));
+    b.rows.forEach(r=>{bugTotal++;const c=sevClass(sk?r[sk]:'')||'Other';bugSev[c]=(bugSev[c]||0)+1;});});
+  return{totals,total,byType,passRate,bugTotal,bugSev};
+}
+
+/* ======= edits autosave (localStorage) ======= */
+let fileKey='';
+function edKey(){return 'afiya_qa_edits::'+fileKey;}
+function loadEdits(){try{return JSON.parse(localStorage.getItem(edKey()))||{}}catch(e){return{}}}
+function saveEdit(id,data){const all=loadEdits();all[id]=data;localStorage.setItem(edKey(),JSON.stringify(all));}
+function applySavedEdits(){const all=loadEdits();MODEL.suites.forEach(s=>s.rows.forEach(r=>{
+  if(all[r.id]){r.result=all[r.id].result;r.resultRaw=EXPORT_VAL[r.result]||r.resultRaw;
+    r.testedBy=all[r.id].by;r.testedOn=all[r.id].on;r.edited=true;}}));}
+
+/* ============ OVERVIEW ============ */
+function renderOverview(){
+  const a=MODEL.agg;
+  const defs=[['Total cases',a.total,'var(--brand)'],['Passed',a.totals.Pass,R_COLORS.Pass],
+    ['Failed',a.totals.Fail,R_COLORS.Fail],['Blocked',a.totals.Blocked,R_COLORS.Blocked],
+    ['Not tested',a.totals.NT,R_COLORS.NT],['Pass rate',a.passRate+'%','var(--brand)'],
+    ['Total bugs',a.bugTotal,R_COLORS.Fail]];
+  $('#kpis').innerHTML='';
+  defs.forEach(([l,n,c])=>{const k=el('div',{class:'kpi'});
+    k.innerHTML=`<div class="n" style="color:${c}">${n}</div><div class="l">${l}</div><div class="bar" style="background:${c};opacity:.25"></div>`;
+    $('#kpis').appendChild(k);});
+  Object.values(charts).forEach(c=>c&&c.destroy());charts={};
+  Chart.defaults.color=getComputedStyle(document.body).getPropertyValue('--muted');
+  const dl=R_ORDER.filter(r=>a.totals[r]>0);
+  charts.donut=new Chart($('#cDonut'),{type:'doughnut',
+    data:{labels:dl,datasets:[{data:dl.map(r=>a.totals[r]),backgroundColor:dl.map(r=>R_COLORS[r]),borderWidth:0}]},
+    options:{responsive:true,maintainAspectRatio:false,cutout:'62%',plugins:{legend:{position:'right'}}}});
+  const tl=Object.keys(a.byType);
+  charts.type=new Chart($('#cType'),{type:'bar',
+    data:{labels:tl,datasets:[{data:tl.map(t=>a.byType[t]),backgroundColor:tl.map((_,i)=>i%2?'#f59e0b':'#19b562'),borderRadius:5}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{precision:0}}}}});
+  const suites=MODEL.suites;
+  $('#suiteWrap').style.height=Math.max(260,suites.length*34+60)+'px';
+  const segs=R_ORDER.filter(r=>suites.some(s=>s.counts[r]>0));
+  charts.suite=new Chart($('#cSuite'),{type:'bar',
+    data:{labels:suites.map(s=>s.name),datasets:segs.map(r=>({label:r,data:suites.map(s=>s.counts[r]),backgroundColor:R_COLORS[r],borderWidth:0}))},
+    options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,scales:{x:{stacked:true,beginAtZero:true,ticks:{precision:0}},y:{stacked:true}},plugins:{legend:{position:'bottom'}}}});
+  const so=['Critical','High','Medium','Low','Other'].filter(s=>a.bugSev[s]>0);
+  const sc={Critical:'#dc2626',High:'#d97706',Medium:'#0891b2',Low:'#64748b',Other:'#94a3b8'};
+  charts.bugs=new Chart($('#cBugs'),{type:'bar',
+    data:{labels:so,datasets:[{data:so.map(s=>a.bugSev[s]),backgroundColor:so.map(s=>sc[s]),borderRadius:5}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{precision:0}}}}});
+}
+
+/* ============ CASES (editable, filter + sort) ============ */
+let caseFilter={sheet:'__all',q:'',r:'all',type:'__all'};
+let caseSort={col:null,dir:1};
+const CASE_GET={id:r=>(r.id||'').toLowerCase(),suite:r=>(r.suite||'').toLowerCase(),title:r=>(r.title||'').toLowerCase(),
+  type:r=>(r.type||'').toLowerCase(),result:r=>R_ORDER.indexOf(r.result),by:r=>(r.testedBy||'').toLowerCase()};
+function renderCases(){
+  const sel=$('#caseSheet');
+  if(!sel.dataset.init){sel.innerHTML='<option value="__all">All test suites</option>'+
+    MODEL.suites.map(s=>`<option value="${esc(s.name)}">${esc(s.name)} (${s.rows.length})</option>`).join('');sel.dataset.init=1;}
+  const typeSel=$('#caseType');
+  if(!typeSel.dataset.init){const types=[...new Set([].concat(...MODEL.suites.map(s=>s.rows.map(r=>r.type).filter(Boolean))))].sort();
+    typeSel.innerHTML='<option value="__all">All test types</option>'+types.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('');
+    typeSel.style.display=types.length?'':'none';typeSel.dataset.init=1;}
+  let rows=[];
+  MODEL.suites.filter(s=>caseFilter.sheet==='__all'||s.name===caseFilter.sheet)
+    .forEach(s=>s.rows.forEach(r=>rows.push(Object.assign(r,{suite:s.name}))));
+  if(caseFilter.r!=='all')rows=rows.filter(r=>r.result===caseFilter.r);
+  if(caseFilter.type!=='__all')rows=rows.filter(r=>(r.type||'')===caseFilter.type);
+  if(caseFilter.q){const q=caseFilter.q.toLowerCase();
+    rows=rows.filter(r=>(r.id+' '+r.title+' '+r.category+' '+r.remarks+' '+r.suite).toLowerCase().includes(q));}
+  if(caseSort.col&&CASE_GET[caseSort.col]){const g=CASE_GET[caseSort.col];
+    rows=rows.slice().sort((a,b)=>{const x=g(a),y=g(b);return x<y?-caseSort.dir:x>y?caseSort.dir:0;});}
+  $('#caseCount').textContent=`${rows.length} case${rows.length!==1?'s':''} shown · click a Result to set it (your name is stamped automatically)`;
+  const t=$('#caseTable');
+  const cols=[['id','ID'],['suite','Suite'],['title','Title'],['type','Type'],['result','Result'],['by','Tested By']];
+  t.innerHTML='<thead><tr>'+cols.map(([k,l])=>`<th class="sortable" data-col="${k}">${l}${caseSort.col===k?` <span class="arr">${caseSort.dir>0?'▲':'▼'}</span>`:''}</th>`).join('')+'<th>Remarks</th></tr></thead>';
+  const tb=el('tbody');
+  rows.forEach(r=>{
+    const tr=el('tr',r.edited?{class:'edited'}:{});
+    const opts=['Pass','Fail','Blocked','NT','Blank'].map(o=>`<option value="${o}" ${r.result===o?'selected':''}>${o==='NT'?'Not Tested':o==='Blank'?'—':o}</option>`).join('');
+    tr.innerHTML=`<td class="id">${esc(r.id)}</td><td>${esc(r.suite)}</td><td>${esc(r.title)}</td><td>${r.type?`<span class="tag">${esc(r.type)}</span>`:''}</td>`+
+      `<td><select class="res-edit b-${r.result}" data-id="${esc(r.id)}">${opts}</select></td>`+
+      `<td class="by">${esc(r.testedBy||'')}${r.testedOn?'<br>'+esc(r.testedOn):''}</td>`+
+      `<td class="rem">${esc(r.remarks)}</td>`;
+    tb.appendChild(tr);
+  });
+  t.appendChild(tb);
+  t.querySelectorAll('.res-edit').forEach(s=>s.onchange=onResultChange);
+  t.querySelectorAll('th.sortable').forEach(th=>th.onclick=()=>{const c=th.dataset.col;
+    if(caseSort.col===c)caseSort.dir*=-1;else{caseSort.col=c;caseSort.dir=1;}renderCases();});
+}
+function onResultChange(e){
+  const id=e.target.dataset.id,val=e.target.value;const cu=currentUser();
+  let msuite=null,mrow=null;
+  for(const s of MODEL.suites){const r=s.rows.find(x=>x.id===id);if(r){
+    r.result=val;r.resultRaw=EXPORT_VAL[val]||'';r.testedBy=cu.n;r.testedOn=today();r.edited=true;
+    saveEdit(id,{result:val,by:cu.n,on:r.testedOn});msuite=s;mrow=r;break;}}
+  MODEL.agg=aggregate(MODEL);
+  $('#buildChip').textContent=`${MODEL.agg.total} cases · ${MODEL.agg.bugTotal} bugs`;
+  $('#exportBtn').style.display='';
+  renderCases();
+  if(mrow&&MODEL.cloud)
+    pushEditToCloud(mrow).catch(err=>{setSync('● Sync error','var(--fail)');alert('Could not save to cloud: '+(err.message||err));});
+  else if(msuite&&mrow&&MODEL.google&&MODEL.google.connected)
+    pushEditToGoogle(msuite,mrow).catch(err=>{setSync('● Sync error','var(--fail)');alert('Could not save to Google Sheet: '+(err.message||err));});
+}
+
+/* ============ BUGS (styled, filter + sort) ============ */
+let bugFilter={sheet:'__all',q:'',sev:'all',module:'__all',status:'__all'};
+let bugSort={col:null,dir:1};
+const SEV_COL={Critical:'#ef4444',High:'#f59e0b',Medium:'#38bdf8',Low:'#6b7f8c'};
+const SEV_RANK={Critical:0,High:1,Medium:2,Low:3,Other:4};
+function statusClass(v){const s=norm(v).toLowerCase();
+  if(/clos|fixed|resolv|done|verif|retest ok/.test(s))return'closed';
+  if(/progress|wip|doing|review|reopen/.test(s))return'progress';
+  if(/open|new|todo|pending|fail/.test(s))return'open';return'';}
+function renderBugs(){
+  if(!MODEL.bugs.length){$('#bugCount').textContent='No bug lists found in this source.';$('#bugTable').innerHTML='';$('#bugSevChips').innerHTML='';
+    $('#bugModule').style.display='none';$('#bugStatus').style.display='none';return;}
+  const sel=$('#bugSheet');
+  if(!sel.dataset.init){sel.innerHTML='<option value="__all">All bug lists</option>'+
+    MODEL.bugs.map(b=>`<option value="${esc(b.name)}">${esc(b.name)} (${b.rows.length})</option>`).join('');sel.dataset.init=1;}
+  // detect columns across ALL lists
+  let allCols=[];MODEL.bugs.forEach(b=>b.header.forEach(h=>{if(!allCols.includes(h))allCols.push(h);}));
+  const keyOf=re=>allCols.find(k=>re.test(k.toLowerCase()));
+  const idK=keyOf(/bug id|^id$|ticket|code/),modK=keyOf(/module|area|component|feature|screen|category/),
+    titleK=keyOf(/title|summary|^bug$|issue/),sevK=keyOf(/severity|priority/),statK=keyOf(/status|state/);
+  const detailKs=allCols.filter(c=>![idK,modK,titleK,sevK,statK].includes(c)).slice(0,2);
+  // populate module/status dropdowns once
+  const mSel=$('#bugModule'),sSel=$('#bugStatus');
+  if(!mSel.dataset.init){
+    const mods=modK?[...new Set([].concat(...MODEL.bugs.map(b=>b.rows.map(r=>r[modK]).filter(Boolean))))].sort():[];
+    mSel.innerHTML='<option value="__all">All modules</option>'+mods.map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join('');
+    mSel.style.display=mods.length?'':'none';
+    const stats=statK?[...new Set([].concat(...MODEL.bugs.map(b=>b.rows.map(r=>r[statK]).filter(Boolean))))].sort():[];
+    sSel.innerHTML='<option value="__all">All statuses</option>'+stats.map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join('');
+    sSel.style.display=stats.length?'':'none';
+    mSel.dataset.init=1;
+  }
+  const lists=MODEL.bugs.filter(b=>bugFilter.sheet==='__all'||b.name===bugFilter.sheet);
+  let rows=[];lists.forEach(b=>b.rows.forEach(r=>rows.push(Object.assign({__list:b.name},r))));
+  // severity chips (counts for the selected list, before sev/text filter)
+  const sc={Critical:0,High:0,Medium:0,Low:0,Other:0};
+  rows.forEach(r=>{sc[sevClass(sevK?r[sevK]:'')||'Other']++;});
+  const defs=[['all','All',rows.length]].concat(['Critical','High','Medium','Low'].filter(s=>sc[s]).map(s=>[s,s,sc[s]]));
+  $('#bugSevChips').innerHTML=defs.map(([k,l,n])=>{
+    const on=bugFilter.sev===k;const style=on&&k!=='all'?`style="background:${SEV_COL[k]};border-color:transparent;color:#07100a"`:'';
+    return `<span class="chip sev-chip ${k==='all'?'all':''} ${on?'active':''}" data-sev="${k}" ${style}>${l} · ${n}</span>`;}).join('');
+  $('#bugSevChips').querySelectorAll('.sev-chip').forEach(c=>c.onclick=()=>{bugFilter.sev=c.dataset.sev;renderBugs();});
+  // filters
+  if(bugFilter.module!=='__all')rows=rows.filter(r=>(modK?r[modK]:'')===bugFilter.module);
+  if(bugFilter.status!=='__all')rows=rows.filter(r=>(statK?r[statK]:'')===bugFilter.status);
+  if(bugFilter.sev!=='all')rows=rows.filter(r=>(sevClass(sevK?r[sevK]:'')||'Other')===bugFilter.sev);
+  if(bugFilter.q){const q=bugFilter.q.toLowerCase();rows=rows.filter(r=>allCols.map(c=>r[c]||'').join(' ').toLowerCase().includes(q));}
+  // sort
+  if(bugSort.col){const G={list:r=>r.__list.toLowerCase(),id:r=>(idK?r[idK]:'').toLowerCase(),module:r=>(modK?r[modK]:'').toLowerCase(),
+    title:r=>(titleK?r[titleK]:'').toLowerCase(),severity:r=>SEV_RANK[sevClass(sevK?r[sevK]:'')||'Other'],status:r=>(statK?r[statK]:'').toLowerCase()}[bugSort.col];
+    if(G)rows=rows.slice().sort((a,b)=>{const x=G(a),y=G(b);return x<y?-bugSort.dir:x>y?bugSort.dir:0;});}
+  $('#bugCount').textContent=`${rows.length} bug${rows.length!==1?'s':''} shown`;
+  const multi=MODEL.bugs.length>1;
+  const cols=(multi?[['list','List']]:[]).concat([['id','ID'],['module','Module'],['title','Title'],['severity','Severity'],['status','Status']]);
+  const t=$('#bugTable');
+  t.innerHTML='<thead><tr>'+cols.map(([k,l])=>`<th class="sortable" data-col="${k}">${l}${bugSort.col===k?` <span class="arr">${bugSort.dir>0?'▲':'▼'}</span>`:''}</th>`).join('')+'<th>Details</th></tr></thead>';
+  const tb=el('tbody');
+  rows.forEach(r=>{
+    const sev=sevClass(sevK?r[sevK]:'');
+    const tr=el('tr',sev?{'data-sev':sev}:{});
+    const det=detailKs.map(k=>r[k]?`<div><b style="color:var(--ink)">${esc(k)}:</b> ${esc(r[k])}</div>`:'').join('');
+    const st=statK?r[statK]:'';
+    let h=multi?`<td><span class="tag">${esc(r.__list)}</span></td>`:'';
+    h+=`<td class="id">${esc(idK?r[idK]:'')}</td>`;
+    h+=`<td>${modK&&r[modK]?`<span class="tag">${esc(r[modK])}</span>`:''}</td>`;
+    h+=`<td><b>${esc(titleK?r[titleK]:'')}</b></td>`;
+    h+=`<td>${sev?`<span class="badge sev-${sev}">${esc(r[sevK])}</span>`:esc(sevK?r[sevK]:'')}</td>`;
+    h+=`<td>${st?`<span class="status-badge st-${statusClass(st)||'open'}">${esc(st)}</span>`:''}</td>`;
+    h+=`<td class="rem">${det}</td>`;
+    tr.innerHTML=h;tb.appendChild(tr);
+  });
+  t.appendChild(tb);
+  t.querySelectorAll('th.sortable').forEach(th=>th.onclick=()=>{const c=th.dataset.col;
+    if(bugSort.col===c)bugSort.dir*=-1;else{bugSort.col=c;bugSort.dir=1;}renderBugs();});
+}
+
+/* ============ EXPORT ============ */
+function exportFile(){
+  if(MODEL.cloud||!MODEL.wb){ XLSX.writeFile(buildWbFromModel(),'QA_Report_'+today()+'.xlsx'); return; }
+  const wb=MODEL.wb;
+  MODEL.suites.forEach(s=>{
+    const ws=wb.Sheets[s.name];
+    const range=XLSX.utils.decode_range(ws['!ref']);
+    let byC=s.col.by, onC=s.col.on;
+    // create Tested By / Tested On columns if missing
+    if(byC<0){byC=s.width;setCell(ws,s.hdrIdx,byC,'Tested By');range.e.c=Math.max(range.e.c,byC);}
+    if(onC<0){onC=(s.col.by<0?s.width+1:s.width);setCell(ws,s.hdrIdx,onC,'Tested On');range.e.c=Math.max(range.e.c,onC);}
+    s.rows.forEach(r=>{
+      if(!r.edited)return;
+      if(s.col.res>=0)setCell(ws,r._r,s.col.res,EXPORT_VAL[r.result]!==undefined?EXPORT_VAL[r.result]:r.result);
+      setCell(ws,r._r,byC,r.testedBy||'');
+      setCell(ws,r._r,onC,r.testedOn||'');
+    });
+    ws['!ref']=XLSX.utils.encode_range(range);
+  });
+  const name='Afiya_QA_'+today()+'.xlsx';
+  XLSX.writeFile(wb,name);
+}
+function setCell(ws,r,c,v){ws[XLSX.utils.encode_cell({r,c})]={t:'s',v:String(v)};}
+
+/* ============ LOAD ============ */
+function ingest(wb,label){
+  const m=parseWorkbook(wb);
+  if(!m.suites.length&&!m.bugs.length){alert('No test-case or bug sheets recognised. Make sure the source has a "Test Result" column (test cases) or a bug list.');return false;}
+  m.wb=wb;MODEL=m;fileKey=label;
+  // reset dropdowns + filters for the new source
+  $('#caseSheet').dataset.init='';$('#bugSheet').dataset.init='';$('#caseType').dataset.init='';$('#bugModule').dataset.init='';
+  caseFilter={sheet:'__all',q:'',r:'all',type:'__all'};bugFilter={sheet:'__all',q:'',sev:'all',module:'__all',status:'__all'};
+  caseSort={col:null,dir:1};bugSort={col:null,dir:1};
+  $('#caseSearch').value='';$('#bugSearch').value='';
+  document.querySelectorAll('#view-cases .chip').forEach(x=>x.classList.toggle('active',x.dataset.r==='all'));
+  applySavedEdits();
+  MODEL.agg=aggregate(MODEL);
+  $('#drop').classList.add('hidden');$('#nav').classList.remove('hidden');
+  $('#buildChip').textContent=`${MODEL.agg.total} cases · ${MODEL.agg.bugTotal} bugs`;
+  $('#sub').textContent=label;$('#foot').textContent='loaded '+label;
+  $('#manageBtn').style.display=currentUser().role==='admin'?'':'none';
+  $('#exportBtn').style.display=MODEL.suites.some(s=>s.rows.some(r=>r.edited))?'':'none';
+  showView('overview');
+  return true;
+}
+function loadData(data,fileName){ ingest(XLSX.read(data,{type:'array'}),fileName); }
+
+/* ============ LOAD FROM GOOGLE SHEET LINK (gviz JSONP, no backend) ============ */
+const TT1_TABS=["Test Report","Login Screen","Sign Up","Home","Booking","My Health Dashboard","Specialties Directory and Categ","Tele Consultation & Emergency D","Profile","Hospital Admin Web","HA Report","Health Packages and Payment","Hospital","Packages & Offers","Events","Bugs","Mobile Bugs","Summary","SA Login & Security","SA Dashboard","SA Partner Hospital","SA Hospital Portal & Doctors","SA Reports","SA Push & Doctor Content","SA Packages & Events","SA Roles & Permissions","SA App Configuration","SA Feedback & Themes","Super Admin Bugs","INT App-Web Booking","DR Dashboard","DR Profile & Availability","DR Reports","DR Security & Session","Doctor & Integration Bugs"];
+const LINK_URL_KEY='afiya_qa_link_url',LINK_TABS_KEY='afiya_qa_link_tabs';
+function gvizJSONP(id,sheet){
+  return new Promise((resolve,reject)=>{
+    const cb='__gv'+Math.random().toString(36).slice(2);
+    const s=document.createElement('script');
+    const to=setTimeout(()=>{cleanup();reject(new Error('timeout'));},20000);
+    function cleanup(){clearTimeout(to);try{delete window[cb];}catch(e){}s.remove();}
+    window[cb]=resp=>{cleanup();
+      try{ if(!resp||resp.status==='error'){return reject(new Error('sheet error'));}
+        const t=resp.table||{};
+        const rows=(t.rows||[]).map(r=>(r.c||[]).map(c=>c?(c.f!=null?c.f:(c.v!=null?c.v:'')):''));
+        resolve(rows);
+      }catch(e){reject(e);}};
+    s.onerror=()=>{cleanup();reject(new Error('load error'));};
+    s.src='https://docs.google.com/spreadsheets/d/'+id+'/gviz/tq?tqx=out:json;responseHandler:'+cb+'&headers=0&range=A1:AZ400&sheet='+encodeURIComponent(sheet);
+    document.body.appendChild(s);
+  });
+}
+function openLink(){
+  $('#linkUrl').value=localStorage.getItem(LINK_URL_KEY)||'';
+  $('#linkTabs').value=localStorage.getItem(LINK_TABS_KEY)||TT1_TABS.join('\n');
+  $('#linkErr').textContent='';$('#linkStatus').textContent='';
+  $('#linkModal').classList.remove('hidden');
+}
+async function connectLink(){
+  const url=$('#linkUrl').value.trim();
+  const tabs=$('#linkTabs').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  const mm=url.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+  if(!mm){$('#linkErr').textContent='That does not look like a Google Sheet URL.';return;}
+  if(!tabs.length){$('#linkErr').textContent='No tab names given.';return;}
+  localStorage.setItem(LINK_URL_KEY,url);localStorage.setItem(LINK_TABS_KEY,tabs.join('\n'));
+  $('#linkErr').textContent='';$('#connectBtn').disabled=true;
+  const id=mm[1];let done=0;$('#linkStatus').textContent='Loading 0/'+tabs.length+' tabs…';
+  const results=await Promise.all(tabs.map(name=>gvizJSONP(id,name)
+    .then(aoa=>({name,aoa}),()=>({name,aoa:null}))
+    .then(r=>{done++;$('#linkStatus').textContent='Loading '+done+'/'+tabs.length+' tabs…';return r;})));
+  const wb=XLSX.utils.book_new();let ok=0;
+  results.forEach(r=>{if(r.aoa&&r.aoa.length){XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(r.aoa),r.name.slice(0,31));ok++;}});
+  $('#connectBtn').disabled=false;$('#linkStatus').textContent='';
+  if(!ok){$('#linkErr').textContent='Could not read any tab. Make sure the sheet is shared “Anyone with the link → Viewer” (or you are signed in to Google in this browser), and the tab names match.';return;}
+  if(ingest(wb,'Google Sheet · '+ok+' tabs'))$('#linkModal').classList.add('hidden');
+}
+
+/* ===== GOOGLE SHEETS LIVE SYNC (OAuth + Sheets API, no backend) ===== */
+const G_CLIENT_KEY='afiya_qa_gclient',G_SSID_KEY='afiya_qa_gurl',G_SCOPE='https://www.googleapis.com/auth/spreadsheets';
+let gTokenClient=null,gClientId=null,gToken=null,gTokenExp=0;
+function colLetter(n){let s='';n++;while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26);}return s;}
+function a1(name,row,col){return "'"+String(name).replace(/'/g,"''")+"'!"+colLetter(col)+(row+1);}
+function gReady(){return typeof google!=='undefined'&&google.accounts&&google.accounts.oauth2;}
+function ensureTokenClient(cid){
+  if(!gReady())throw new Error('Google sign-in library not loaded. Check your internet connection and reload the page.');
+  if(!gTokenClient||gClientId!==cid){gClientId=cid;
+    gTokenClient=google.accounts.oauth2.initTokenClient({client_id:cid,scope:G_SCOPE,callback:()=>{}});}
+}
+function getToken(){return new Promise((res,rej)=>{
+  if(gToken&&Date.now()<gTokenExp)return res(gToken);
+  gTokenClient.callback=r=>{if(r&&r.access_token){gToken=r.access_token;gTokenExp=Date.now()+((r.expires_in||3600)-90)*1000;res(gToken);}else rej(new Error((r&&r.error)||'Sign-in failed or was cancelled.'));};
+  try{gTokenClient.requestAccessToken();}catch(e){rej(e);}
+});}
+async function gApi(url,opts={}){
+  const tok=await getToken();
+  opts.headers=Object.assign({},opts.headers,{Authorization:'Bearer '+tok});
+  let r=await fetch(url,opts);
+  if(r.status===401){gToken=null;const t2=await getToken();opts.headers.Authorization='Bearer '+t2;r=await fetch(url,opts);}
+  if(!r.ok){const t=await r.text();throw new Error('Google API '+r.status+': '+t.slice(0,180));}
+  return r.json();
+}
+function setSync(txt,color){const s=$('#syncStatus');s.style.display='';s.textContent=txt;s.style.color=color||'var(--muted)';}
+function openG(){
+  $('#gClient').value=localStorage.getItem(G_CLIENT_KEY)||'';
+  $('#gUrl').value=localStorage.getItem(G_SSID_KEY)||localStorage.getItem(LINK_URL_KEY)||'';
+  $('#gErr').textContent='';$('#gStatus').textContent='';
+  $('#gModal').classList.remove('hidden');
+}
+async function gConnectLoad(){
+  const cid=$('#gClient').value.trim(),url=$('#gUrl').value.trim();
+  const mm=url.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+  if(!cid){$('#gErr').textContent='Enter your Google OAuth Client ID.';return;}
+  if(!mm){$('#gErr').textContent='Enter a valid Google Sheet URL.';return;}
+  const ssid=mm[1];
+  localStorage.setItem(G_CLIENT_KEY,cid);localStorage.setItem(G_SSID_KEY,url);
+  $('#gErr').textContent='';$('#gConnect').disabled=true;$('#gStatus').textContent='Signing in…';
+  try{
+    ensureTokenClient(cid);await getToken();
+    $('#gStatus').textContent='Loading sheet…';
+    const meta=await gApi('https://sheets.googleapis.com/v4/spreadsheets/'+ssid+'?fields=sheets.properties(title)');
+    const titles=(meta.sheets||[]).map(s=>s.properties.title);
+    const ranges=titles.map(t=>'ranges='+encodeURIComponent("'"+t.replace(/'/g,"''")+"'!A1:AZ400")).join('&');
+    const vals=await gApi('https://sheets.googleapis.com/v4/spreadsheets/'+ssid+'/values:batchGet?'+ranges+'&majorDimension=ROWS');
+    const wb=XLSX.utils.book_new();let ok=0;
+    (vals.valueRanges||[]).forEach((vr,i)=>{const aoa=vr.values||[];if(aoa.length){XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),titles[i].slice(0,31));ok++;}});
+    if(!ok)throw new Error('No data rows were returned from the sheet.');
+    if(ingest(wb,'Google (live sync)')){
+      MODEL.google={ssid,connected:true};
+      setSync('● Live sync on','var(--brand)');
+      $('#gModal').classList.add('hidden');
+    }
+  }catch(e){$('#gErr').textContent=e.message||'Failed to connect.';}
+  finally{$('#gConnect').disabled=false;$('#gStatus').textContent='';}
+}
+async function pushEditToGoogle(suite,r){
+  const ssid=MODEL.google.ssid,data=[];
+  if(suite.col.by<0){suite.col.by=suite.width;data.push({range:a1(suite.name,suite.hdrIdx,suite.col.by),values:[['Tested By']]});}
+  if(suite.col.on<0){suite.col.on=(suite.col.by===suite.width?suite.width+1:suite.width);data.push({range:a1(suite.name,suite.hdrIdx,suite.col.on),values:[['Tested On']]});}
+  data.push({range:a1(suite.name,r._r,suite.col.res),values:[[EXPORT_VAL[r.result]!==undefined?EXPORT_VAL[r.result]:r.result]]});
+  data.push({range:a1(suite.name,r._r,suite.col.by),values:[[r.testedBy||'']]});
+  data.push({range:a1(suite.name,r._r,suite.col.on),values:[[r.testedOn||'']]});
+  setSync('● Saving…','var(--accent)');
+  await gApi('https://sheets.googleapis.com/v4/spreadsheets/'+ssid+'/values:batchUpdate',
+    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({valueInputOption:'RAW',data})});
+  setSync('● Saved ✓','var(--brand)');
+  setTimeout(()=>{if(MODEL.google&&MODEL.google.connected)setSync('● Live sync on','var(--brand)');},1500);
+}
+function showView(v){
+  document.querySelectorAll('nav.tabs button').forEach(b=>b.classList.toggle('active',b.dataset.view===v));
+  document.querySelectorAll('.view').forEach(s=>s.classList.add('hidden'));
+  $('#view-'+v).classList.remove('hidden');
+  if(v==='overview')renderOverview();if(v==='cases')renderCases();if(v==='bugs')renderBugs();
+}
+function handleFiles(files){const f=files[0];if(!f)return;
+  const rd=new FileReader();rd.onload=e=>loadData(new Uint8Array(e.target.result),f.name);rd.readAsArrayBuffer(f);}
+
+/* ============ WIRE UP ============ */
+initAuth();
+$('#uploadBtn').onclick=$('#browseBtn').onclick=()=>$('#file').click();
+$('#file').onchange=e=>handleFiles(e.target.files);
+$('#exportBtn').onclick=exportFile;
+$('#linkBtn').onclick=openLink;
+$('#dropLink').onclick=e=>{e.preventDefault();openLink();};
+$('#closeLink').onclick=()=>$('#linkModal').classList.add('hidden');
+$('#connectBtn').onclick=connectLink;
+$('#gsyncBtn').onclick=openG;
+$('#closeG').onclick=()=>$('#gModal').classList.add('hidden');
+$('#gConnect').onclick=gConnectLoad;
+$('#importBtn').onclick=openImport;
+$('#closeImport').onclick=()=>$('#importModal').classList.add('hidden');
+$('#importFile').onchange=e=>doImport(e.target.files[0]);
+const dz=$('#drop');
+['dragover','dragenter'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('drag');}));
+['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('drag');}));
+dz.addEventListener('drop',e=>handleFiles(e.dataTransfer.files));
+document.querySelectorAll('nav.tabs button').forEach(b=>b.onclick=()=>showView(b.dataset.view));
+$('#caseSheet').onchange=e=>{caseFilter.sheet=e.target.value;renderCases();};
+$('#caseType').onchange=e=>{caseFilter.type=e.target.value;renderCases();};
+$('#caseSearch').oninput=e=>{caseFilter.q=e.target.value;renderCases();};
+$('#bugSheet').onchange=e=>{bugFilter.sheet=e.target.value;renderBugs();};
+$('#bugModule').onchange=e=>{bugFilter.module=e.target.value;renderBugs();};
+$('#bugStatus').onchange=e=>{bugFilter.status=e.target.value;renderBugs();};
+$('#bugSearch').oninput=e=>{bugFilter.q=e.target.value;renderBugs();};
+document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{
+  document.querySelectorAll('.chip').forEach(x=>x.classList.remove('active'));
+  c.classList.add('active');caseFilter.r=c.dataset.r;renderCases();});
+</script>
+</body>
+</html>
