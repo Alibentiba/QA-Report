@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Afiya Health — QA Report</title>
+<title>QA Report</title>
 <script src="lib/xlsx.full.min.js"></script>
 <script src="lib/chart.umd.min.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -146,6 +146,18 @@
   .edited{box-shadow:inset 3px 0 0 var(--brand)}
   .by{font-size:11.5px;color:var(--muted);white-space:nowrap}
   .count-note{color:var(--muted);font-size:12.5px;margin:0 0 10px}
+  /* sheet editor */
+  .sheet-wrap{max-height:70vh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+  #edTable{border-collapse:separate;border-spacing:0;width:auto;min-width:100%;overflow:visible;border:none;border-radius:0}
+  #edTable th{position:sticky;top:0;z-index:2;text-align:center;border-right:1px solid var(--line)}
+  #edTable .rn{position:sticky;left:0;z-index:1;background:#0f151b;color:var(--muted);font-size:11px;text-align:right;min-width:46px;padding:9px 8px}
+  #edTable th.rn{z-index:3}
+  #edTable td.cell{min-width:90px;max-width:340px;white-space:pre-wrap;word-break:break-word;outline:none;border-right:1px solid var(--line);cursor:text}
+  #edTable td.cell:focus{box-shadow:inset 0 0 0 2px var(--accent);background:#1a222c}
+  #edTable tr.hdr td.cell{font-weight:700;color:var(--brand);background:#0f1a14}
+  #edTable td.saving{background:rgba(245,158,11,.14)}
+  #edTable td.err{background:rgba(239,68,68,.18)}
+  .ed-note{color:var(--muted);font-size:12px;margin:0 0 10px}
   .hidden{display:none !important}
   footer{color:var(--muted);font-size:11.5px;text-align:center;padding:24px}
   a{color:var(--brand)}
@@ -157,7 +169,7 @@
 <div id="login">
   <form class="login-card" id="loginForm" autocomplete="off">
     <div class="logo"><svg viewBox="0 0 48 48" aria-label="QA"><rect x="3" y="3" width="42" height="42" rx="12" fill="#19b562"/><path d="M12.5 25 l6.5 6.5 L34.5 15.5" fill="none" stroke="#fff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="37.5" cy="12" r="4.8" fill="#f59e0b"/></svg></div>
-    <h2>Afiya QA</h2>
+    <h2>QA Report</h2>
     <p class="sub">Sign in to record test results</p>
     <div class="field"><label>Username</label><input id="lu" autocomplete="username" required></div>
     <div class="field"><label>Password</label><input id="lp" type="password" autocomplete="current-password" required></div>
@@ -227,7 +239,7 @@
 
 <header class="app hidden" id="appHeader">
   <div class="logo"><svg viewBox="0 0 48 48" aria-label="QA"><rect x="3" y="3" width="42" height="42" rx="12" fill="#19b562"/><path d="M12.5 25 l6.5 6.5 L34.5 15.5" fill="none" stroke="#fff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="37.5" cy="12" r="4.8" fill="#f59e0b"/></svg></div>
-  <div class="title"><h1>Afiya Health — QA Report</h1><p id="sub">Upload your TT1 file to view the QA dashboard</p></div>
+  <div class="title"><h1 id="appTitle">QA Report</h1><p id="sub">Upload a file or connect a Google Sheet</p></div>
   <div class="spacer"></div>
   <span class="meta-chip" id="buildChip"></span>
   <span class="meta-chip" id="syncStatus" style="display:none"></span>
@@ -246,6 +258,7 @@
   <button data-view="overview" class="active">Overview</button>
   <button data-view="cases">Test Cases</button>
   <button data-view="bugs">Bugs</button>
+  <button data-view="sheet" id="navSheet">✏️ Sheet editor</button>
 </nav>
 
 <main id="mainArea" class="hidden">
@@ -293,8 +306,19 @@
     <p class="count-note" id="bugCount"></p>
     <div style="overflow:auto"><table id="bugTable"></table></div>
   </section>
+
+  <section id="view-sheet" class="view hidden">
+    <div class="controls">
+      <select id="edSheet"></select>
+      <input type="search" id="edSearch" placeholder="Filter rows…">
+      <button class="btn-sm" id="edAddRow">＋ Row</button>
+      <button class="btn-sm" id="edAddCol">＋ Column</button>
+    </div>
+    <p class="ed-note" id="edNote"></p>
+    <div class="sheet-wrap"><table id="edTable"></table></div>
+  </section>
 </main>
-<footer>Afiya Health QA · built by Claude · 100% client-side · <span id="foot"></span></footer>
+<footer>QA Report · built by Claude · 100% client-side · <span id="foot"></span></footer>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -402,6 +426,7 @@ function buildCloudModel(casesArr,bugsArr){
   const bm={}; bugsArr.forEach(b=>{const d=b.data||{};(bm[b.list]=bm[b.list]||[]).push(d);});
   const bugs=Object.keys(bm).map(name=>{const rows=bm[name];const header=[];rows.forEach(r=>Object.keys(r).forEach(k=>{if(!header.includes(k))header.push(k);}));return{name,rows,header};});
   MODEL={suites,bugs,cloud:true}; MODEL.agg=aggregate(MODEL);
+  $('#navSheet').style.display='none';
   $('#caseSheet').dataset.init='';$('#bugSheet').dataset.init='';$('#caseType').dataset.init='';$('#bugModule').dataset.init='';
   $('#drop').classList.add('hidden');$('#nav').classList.remove('hidden');$('#exportBtn').style.display='';
   $('#buildChip').textContent=`${MODEL.agg.total} cases · ${MODEL.agg.bugTotal} bugs`;
@@ -526,11 +551,17 @@ function addUserFromForm(){
 
 /* ============ DATA ============ */
 let MODEL=null, charts={};
+// Rows/cols always counted from A1 so array indexes == sheet row/col indexes
+function sheetAoa(ws){
+  if(!ws||!ws['!ref'])return[];
+  const e=XLSX.utils.decode_range(ws['!ref']).e;
+  return XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:'',blankrows:true,range:'A1:'+XLSX.utils.encode_cell(e)});
+}
 function parseWorkbook(wb){
   const suites=[],bugs=[];
   wb.SheetNames.forEach(name=>{
     const ws=wb.Sheets[name];
-    const aoa=XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''});
+    const aoa=sheetAoa(ws);
     if(!aoa.length)return;
     let hdrIdx=-1,isCase=false,isBug=/bug/i.test(name);
     for(let i=0;i<Math.min(12,aoa.length);i++){
@@ -551,12 +582,12 @@ function parseWorkbook(wb){
         rows.push({_r:i,id,category:norm(r[col.cat]),title:norm(r[col.title]),priority:norm(r[col.pri]),
           resultRaw:norm(r[col.res]),result:normResult(r[col.res]),remarks:norm(r[col.rem]),type:norm(r[col.type]),
           testedBy:col.by>=0?norm(r[col.by]):'',testedOn:col.on>=0?norm(r[col.on]):'',edited:false});}
-      if(rows.length)suites.push({name:name.trim(),rows,hdrIdx,col,width:hdr.length});
+      if(rows.length)suites.push({name:name.trim(),sheet:name,rows,hdrIdx,col,width:hdr.length});
     }else{
       const rows=[];
       for(let i=hdrIdx+1;i<aoa.length;i++){const r=aoa[i];if(!norm(r[0]))continue;
         const o={};hdr.forEach((h,j)=>{if(h)o[h]=norm(r[j]);});rows.push(o);}
-      if(rows.length)bugs.push({name:name.trim(),header:hdr.filter(Boolean),rows});
+      if(rows.length)bugs.push({name:name.trim(),sheet:name,hdrIdx,header:hdr.filter(Boolean),rows});
     }
   });
   return{suites,bugs};
@@ -577,10 +608,42 @@ function aggregate(m){
 let fileKey='';
 function edKey(){return 'afiya_qa_edits::'+fileKey;}
 function loadEdits(){try{return JSON.parse(localStorage.getItem(edKey()))||{}}catch(e){return{}}}
-function saveEdit(id,data){const all=loadEdits();all[id]=data;localStorage.setItem(edKey(),JSON.stringify(all));}
+// Local overlay only for file/link mode — in Google live mode the sheet itself is the source of truth
+function saveEdit(id,data){if(MODEL&&MODEL.google)return;const all=loadEdits();all[id]=data;localStorage.setItem(edKey(),JSON.stringify(all));}
 function applySavedEdits(){const all=loadEdits();MODEL.suites.forEach(s=>s.rows.forEach(r=>{
   if(all[r.id]){r.result=all[r.id].result;r.resultRaw=EXPORT_VAL[r.result]||r.resultRaw;
-    r.testedBy=all[r.id].by;r.testedOn=all[r.id].on;r.edited=true;}}));}
+    r.testedBy=all[r.id].by;r.testedOn=all[r.id].on;r.edited=true;
+    if(MODEL.wb)writeWb(s.sheet,caseWrites(s,r));}}));}
+function markEdited(){const all=loadEdits();MODEL.suites.forEach(s=>s.rows.forEach(r=>{if(all[r.id])r.edited=true;}));}
+
+/* ======= cell writes: workbook (always) + Google (when live) ======= */
+// Result + Tested By/On cells for one case row; creates the two header cells the first time
+function caseWrites(s,r){const w=[];
+  if(s.col.by<0){s.col.by=s.width++;w.push({r:s.hdrIdx,c:s.col.by,v:'Tested By'});}
+  if(s.col.on<0){s.col.on=s.width++;w.push({r:s.hdrIdx,c:s.col.on,v:'Tested On'});}
+  if(s.col.res>=0)w.push({r:r._r,c:s.col.res,v:EXPORT_VAL[r.result]!==undefined?EXPORT_VAL[r.result]:r.result});
+  w.push({r:r._r,c:s.col.by,v:r.testedBy||''},{r:r._r,c:s.col.on,v:r.testedOn||''});
+  return w;}
+function writeWb(sheet,writes){
+  const ws=MODEL.wb.Sheets[sheet];if(!ws)return;
+  const range=ws['!ref']?XLSX.utils.decode_range(ws['!ref']):{s:{r:0,c:0},e:{r:0,c:0}};
+  writes.forEach(({r,c,v})=>{setCell(ws,r,c,v);range.e.r=Math.max(range.e.r,r);range.e.c=Math.max(range.e.c,c);});
+  ws['!ref']=XLSX.utils.encode_range(range);
+}
+function reparse(){
+  const m=parseWorkbook(MODEL.wb);MODEL.suites=m.suites;MODEL.bugs=m.bugs;
+  if(!MODEL.google)markEdited();
+  MODEL.agg=aggregate(MODEL);
+  ['#caseSheet','#bugSheet','#caseType','#bugModule'].forEach(s=>$(s).dataset.init='');
+  $('#buildChip').textContent=`${MODEL.agg.total} cases · ${MODEL.agg.bugTotal} bugs`;
+}
+// write to workbook, then push to Google if live; returns a promise
+function commitCells(sheet,writes){
+  writeWb(sheet,writes);
+  $('#exportBtn').style.display='';
+  if(MODEL.google&&MODEL.google.connected)return queueG(()=>pushCellsToGoogle(sheet,writes));
+  return Promise.resolve();
+}
 
 /* ============ OVERVIEW ============ */
 function renderOverview(){
@@ -624,11 +687,13 @@ const CASE_GET={id:r=>(r.id||'').toLowerCase(),suite:r=>(r.suite||'').toLowerCas
 function renderCases(){
   const sel=$('#caseSheet');
   if(!sel.dataset.init){sel.innerHTML='<option value="__all">All test suites</option>'+
-    MODEL.suites.map(s=>`<option value="${esc(s.name)}">${esc(s.name)} (${s.rows.length})</option>`).join('');sel.dataset.init=1;}
+    MODEL.suites.map(s=>`<option value="${esc(s.name)}">${esc(s.name)} (${s.rows.length})</option>`).join('');sel.dataset.init=1;
+    sel.value=caseFilter.sheet;if(sel.value!==caseFilter.sheet){caseFilter.sheet='__all';sel.value='__all';}}
   const typeSel=$('#caseType');
   if(!typeSel.dataset.init){const types=[...new Set([].concat(...MODEL.suites.map(s=>s.rows.map(r=>r.type).filter(Boolean))))].sort();
     typeSel.innerHTML='<option value="__all">All test types</option>'+types.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('');
-    typeSel.style.display=types.length?'':'none';typeSel.dataset.init=1;}
+    typeSel.style.display=types.length?'':'none';typeSel.dataset.init=1;
+    typeSel.value=caseFilter.type;if(typeSel.value!==caseFilter.type){caseFilter.type='__all';typeSel.value='__all';}}
   let rows=[];
   MODEL.suites.filter(s=>caseFilter.sheet==='__all'||s.name===caseFilter.sheet)
     .forEach(s=>s.rows.forEach(r=>rows.push(Object.assign(r,{suite:s.name}))));
@@ -669,8 +734,8 @@ function onResultChange(e){
   renderCases();
   if(mrow&&MODEL.cloud)
     pushEditToCloud(mrow).catch(err=>{setSync('● Sync error','var(--fail)');alert('Could not save to cloud: '+(err.message||err));});
-  else if(msuite&&mrow&&MODEL.google&&MODEL.google.connected)
-    pushEditToGoogle(msuite,mrow).catch(err=>{setSync('● Sync error','var(--fail)');alert('Could not save to Google Sheet: '+(err.message||err));});
+  else if(msuite&&mrow&&MODEL.wb)
+    commitCells(msuite.sheet,caseWrites(msuite,mrow)).catch(err=>{setSync('● Sync error','var(--fail)');alert('Could not save to Google Sheet: '+(err.message||err));});
 }
 
 /* ============ BUGS (styled, filter + sort) ============ */
@@ -687,7 +752,8 @@ function renderBugs(){
     $('#bugModule').style.display='none';$('#bugStatus').style.display='none';return;}
   const sel=$('#bugSheet');
   if(!sel.dataset.init){sel.innerHTML='<option value="__all">All bug lists</option>'+
-    MODEL.bugs.map(b=>`<option value="${esc(b.name)}">${esc(b.name)} (${b.rows.length})</option>`).join('');sel.dataset.init=1;}
+    MODEL.bugs.map(b=>`<option value="${esc(b.name)}">${esc(b.name)} (${b.rows.length})</option>`).join('');sel.dataset.init=1;
+    sel.value=bugFilter.sheet;if(sel.value!==bugFilter.sheet){bugFilter.sheet='__all';sel.value='__all';}}
   // detect columns across ALL lists
   let allCols=[];MODEL.bugs.forEach(b=>b.header.forEach(h=>{if(!allCols.includes(h))allCols.push(h);}));
   const keyOf=re=>allCols.find(k=>re.test(k.toLowerCase()));
@@ -704,6 +770,8 @@ function renderBugs(){
     sSel.innerHTML='<option value="__all">All statuses</option>'+stats.map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join('');
     sSel.style.display=stats.length?'':'none';
     mSel.dataset.init=1;
+    mSel.value=bugFilter.module;if(mSel.value!==bugFilter.module){bugFilter.module='__all';mSel.value='__all';}
+    sSel.value=bugFilter.status;if(sSel.value!==bugFilter.status){bugFilter.status='__all';sSel.value='__all';}
   }
   const lists=MODEL.bugs.filter(b=>bugFilter.sheet==='__all'||b.name===bugFilter.sheet);
   let rows=[];lists.forEach(b=>b.rows.forEach(r=>rows.push(Object.assign({__list:b.name},r))));
@@ -752,39 +820,25 @@ function renderBugs(){
 /* ============ EXPORT ============ */
 function exportFile(){
   if(MODEL.cloud||!MODEL.wb){ XLSX.writeFile(buildWbFromModel(),'QA_Report_'+today()+'.xlsx'); return; }
-  const wb=MODEL.wb;
-  MODEL.suites.forEach(s=>{
-    const ws=wb.Sheets[s.name];
-    const range=XLSX.utils.decode_range(ws['!ref']);
-    let byC=s.col.by, onC=s.col.on;
-    // create Tested By / Tested On columns if missing
-    if(byC<0){byC=s.width;setCell(ws,s.hdrIdx,byC,'Tested By');range.e.c=Math.max(range.e.c,byC);}
-    if(onC<0){onC=(s.col.by<0?s.width+1:s.width);setCell(ws,s.hdrIdx,onC,'Tested On');range.e.c=Math.max(range.e.c,onC);}
-    s.rows.forEach(r=>{
-      if(!r.edited)return;
-      if(s.col.res>=0)setCell(ws,r._r,s.col.res,EXPORT_VAL[r.result]!==undefined?EXPORT_VAL[r.result]:r.result);
-      setCell(ws,r._r,byC,r.testedBy||'');
-      setCell(ws,r._r,onC,r.testedOn||'');
-    });
-    ws['!ref']=XLSX.utils.encode_range(range);
-  });
-  const name='Afiya_QA_'+today()+'.xlsx';
-  XLSX.writeFile(wb,name);
+  // every edit (results + sheet editor) is already written into MODEL.wb
+  XLSX.writeFile(MODEL.wb,(MODEL.title||'QA_Report').replace(/[\\/:*?"<>|]+/g,'_')+'_'+today()+'.xlsx');
 }
 function setCell(ws,r,c,v){ws[XLSX.utils.encode_cell({r,c})]={t:'s',v:String(v)};}
 
 /* ============ LOAD ============ */
-function ingest(wb,label){
+function setTitle(t){t=(t||'').trim()||'QA Report';$('#appTitle').textContent=t;document.title=t==='QA Report'?t:t+' — QA Report';}
+function ingest(wb,label,google,title){
   const m=parseWorkbook(wb);
   if(!m.suites.length&&!m.bugs.length){alert('No test-case or bug sheets recognised. Make sure the source has a "Test Result" column (test cases) or a bug list.');return false;}
-  m.wb=wb;MODEL=m;fileKey=label;
+  m.wb=wb;if(google)m.google=google;m.title=title||'';MODEL=m;fileKey=label;setTitle(title);
+  $('#navSheet').style.display='';$('#edSheet').dataset.init='';edState={sheet:null,q:''};$('#edSearch').value='';
   // reset dropdowns + filters for the new source
   $('#caseSheet').dataset.init='';$('#bugSheet').dataset.init='';$('#caseType').dataset.init='';$('#bugModule').dataset.init='';
   caseFilter={sheet:'__all',q:'',r:'all',type:'__all'};bugFilter={sheet:'__all',q:'',sev:'all',module:'__all',status:'__all'};
   caseSort={col:null,dir:1};bugSort={col:null,dir:1};
   $('#caseSearch').value='';$('#bugSearch').value='';
   document.querySelectorAll('#view-cases .chip').forEach(x=>x.classList.toggle('active',x.dataset.r==='all'));
-  applySavedEdits();
+  if(!google)applySavedEdits();
   MODEL.agg=aggregate(MODEL);
   $('#drop').classList.add('hidden');$('#nav').classList.remove('hidden');
   $('#buildChip').textContent=`${MODEL.agg.total} cases · ${MODEL.agg.bugTotal} bugs`;
@@ -794,7 +848,7 @@ function ingest(wb,label){
   showView('overview');
   return true;
 }
-function loadData(data,fileName){ ingest(XLSX.read(data,{type:'array'}),fileName); }
+function loadData(data,fileName){ ingest(XLSX.read(data,{type:'array'}),fileName,null,String(fileName).replace(/\.[^.]+$/,'')); }
 
 /* ============ LOAD FROM GOOGLE SHEET LINK (gviz JSONP, no backend) ============ */
 const TT1_TABS=["Test Report","Login Screen","Sign Up","Home","Booking","My Health Dashboard","Specialties Directory and Categ","Tele Consultation & Emergency D","Profile","Hospital Admin Web","HA Report","Health Packages and Payment","Hospital","Packages & Offers","Events","Bugs","Mobile Bugs","Summary","SA Login & Security","SA Dashboard","SA Partner Hospital","SA Hospital Portal & Doctors","SA Reports","SA Push & Doctor Content","SA Packages & Events","SA Roles & Permissions","SA App Configuration","SA Feedback & Themes","Super Admin Bugs","INT App-Web Booking","DR Dashboard","DR Profile & Availability","DR Reports","DR Security & Session","Doctor & Integration Bugs"];
@@ -883,40 +937,141 @@ async function gConnectLoad(){
   try{
     ensureTokenClient(cid);await getToken();
     $('#gStatus').textContent='Loading sheet…';
-    const meta=await gApi('https://sheets.googleapis.com/v4/spreadsheets/'+ssid+'?fields=sheets.properties(title)');
-    const titles=(meta.sheets||[]).map(s=>s.properties.title);
-    const ranges=titles.map(t=>'ranges='+encodeURIComponent("'"+t.replace(/'/g,"''")+"'!A1:AZ400")).join('&');
+    const meta=await gApi('https://sheets.googleapis.com/v4/spreadsheets/'+ssid+'?fields=properties.title,sheets.properties(title,sheetId,gridProperties(rowCount,columnCount))');
+    const props=(meta.sheets||[]).map(s=>s.properties);
+    const titles=props.map(p=>p.title);
+    // whole tab (no fixed A1:AZ400 limit) so added rows/columns load back too
+    const ranges=titles.map(t=>'ranges='+encodeURIComponent("'"+t.replace(/'/g,"''")+"'")).join('&');
     const vals=await gApi('https://sheets.googleapis.com/v4/spreadsheets/'+ssid+'/values:batchGet?'+ranges+'&majorDimension=ROWS');
-    const wb=XLSX.utils.book_new();let ok=0;const titleMap={};
-    (vals.valueRanges||[]).forEach((vr,i)=>{const aoa=vr.values||[];if(aoa.length){const nm=titles[i].slice(0,31);XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),nm);titleMap[nm.trim()]=titles[i];ok++;}});
+    const wb=XLSX.utils.book_new();let ok=0;const titleMap={},grid={};
+    (vals.valueRanges||[]).forEach((vr,i)=>{const aoa=vr.values||[];if(aoa.length){
+      const nm=titles[i].slice(0,31);XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),nm);
+      const stored=wb.SheetNames[wb.SheetNames.length-1];
+      titleMap[stored]=titles[i];titleMap[stored.trim()]=titles[i];
+      const gp=props[i].gridProperties||{};grid[titles[i]]={sheetId:props[i].sheetId,rows:gp.rowCount||0,cols:gp.columnCount||0};
+      ok++;}});
     if(!ok)throw new Error('No data rows were returned from the sheet.');
-    if(ingest(wb,'Google (live sync)')){
-      MODEL.google={ssid,connected:true,titleMap};
+    if(ingest(wb,'Google (live sync)',{ssid,connected:true,titleMap,grid},meta.properties&&meta.properties.title)){
       setSync('● Live sync on','var(--brand)');
       $('#gModal').classList.add('hidden');
     }
   }catch(e){$('#gErr').textContent=e.message||'Failed to connect.';}
   finally{$('#gConnect').disabled=false;$('#gStatus').textContent='';}
 }
-async function pushEditToGoogle(suite,r){
-  const ssid=MODEL.google.ssid,data=[];
-  const gname=(MODEL.google.titleMap&&MODEL.google.titleMap[suite.name])||suite.name;
-  if(suite.col.by<0){suite.col.by=suite.width;data.push({range:a1(gname,suite.hdrIdx,suite.col.by),values:[['Tested By']]});}
-  if(suite.col.on<0){suite.col.on=(suite.col.by===suite.width?suite.width+1:suite.width);data.push({range:a1(gname,suite.hdrIdx,suite.col.on),values:[['Tested On']]});}
-  data.push({range:a1(gname,r._r,suite.col.res),values:[[EXPORT_VAL[r.result]!==undefined?EXPORT_VAL[r.result]:r.result]]});
-  data.push({range:a1(gname,r._r,suite.col.by),values:[[r.testedBy||'']]});
-  data.push({range:a1(gname,r._r,suite.col.on),values:[[r.testedOn||'']]});
+// Google writes run one at a time so grid growth never races
+let gQueue=Promise.resolve();
+function queueG(fn){const p=gQueue.catch(()=>{}).then(fn);gQueue=p;return p;}
+async function pushCellsToGoogle(sheet,writes){
+  if(!writes.length)return;
+  const g=MODEL.google,ssid=g.ssid;
+  const title=(g.titleMap&&(g.titleMap[sheet]||g.titleMap[sheet.trim()]))||sheet;
   setSync('● Saving…','var(--accent)');
+  // grow the sheet first if a write lands outside its current grid (new row / new column)
+  const info=g.grid&&g.grid[title];
+  if(info){
+    const needR=Math.max(...writes.map(w=>w.r))+1,needC=Math.max(...writes.map(w=>w.c))+1,reqs=[];
+    if(needC>info.cols)reqs.push({appendDimension:{sheetId:info.sheetId,dimension:'COLUMNS',length:needC-info.cols}});
+    if(needR>info.rows)reqs.push({appendDimension:{sheetId:info.sheetId,dimension:'ROWS',length:needR-info.rows}});
+    if(reqs.length){
+      await gApi('https://sheets.googleapis.com/v4/spreadsheets/'+ssid+':batchUpdate',
+        {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requests:reqs})});
+      info.cols=Math.max(info.cols,needC);info.rows=Math.max(info.rows,needR);
+    }
+  }
+  const data=writes.map(w=>({range:a1(title,w.r,w.c),values:[[w.v]]}));
   await gApi('https://sheets.googleapis.com/v4/spreadsheets/'+ssid+'/values:batchUpdate',
     {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({valueInputOption:'RAW',data})});
   setSync('● Saved ✓','var(--brand)');
   setTimeout(()=>{if(MODEL.google&&MODEL.google.connected)setSync('● Live sync on','var(--brand)');},1500);
 }
+
+/* ============ SHEET EDITOR (edit any cell, add rows/columns) ============ */
+let edState={sheet:null,q:''};
+function edCurSheet(){const names=MODEL.wb.SheetNames;if(!edState.sheet||!names.includes(edState.sheet))edState.sheet=names[0];return edState.sheet;}
+function edHeaderRow(sheet){const s=MODEL.suites.find(x=>x.sheet===sheet)||MODEL.bugs.find(x=>x.sheet===sheet);return s?s.hdrIdx:0;}
+function renderSheet(){
+  if(!MODEL||!MODEL.wb){$('#edTable').innerHTML='';$('#edNote').textContent='The sheet editor works with an uploaded file, a sheet link, or Live sync.';return;}
+  const sel=$('#edSheet'),name=edCurSheet();
+  if(!sel.dataset.init){sel.innerHTML=MODEL.wb.SheetNames.map(n=>`<option value="${esc(n)}">${esc(n.trim())}</option>`).join('');sel.dataset.init=1;}
+  sel.value=name;
+  const aoa=sheetAoa(MODEL.wb.Sheets[name]);
+  const nCols=Math.max(1,...aoa.map(r=>r.length)),hdr=edHeaderRow(name);
+  const live=MODEL.google&&MODEL.google.connected;
+  $('#edNote').textContent=(live?'Live: every change saves straight to the Google Sheet. ':'Changes stay in this browser until you click ⬇ Download .xlsx. ')+
+    'Click a cell to edit · Enter = save & go down · Shift+Enter = new line · Esc = cancel. Changing a Test Result here also stamps Tested By / Tested On.';
+  const q=edState.q.toLowerCase();
+  let h='<thead><tr><th class="rn">#</th>';
+  for(let c=0;c<nCols;c++)h+=`<th>${colLetter(c)}</th>`;
+  h+='</tr></thead><tbody>';
+  aoa.forEach((row,r)=>{
+    if(q&&r>hdr&&!row.join(' ').toLowerCase().includes(q))return;
+    h+=`<tr${r===hdr?' class="hdr"':''}><td class="rn">${r+1}</td>`;
+    for(let c=0;c<nCols;c++){const v=row[c]==null?'':String(row[c]);
+      h+=`<td class="cell" contenteditable="true" spellcheck="false" data-r="${r}" data-c="${c}" data-v="${esc(v)}">${esc(v)}</td>`;}
+    h+='</tr>';
+  });
+  $('#edTable').innerHTML=h+'</tbody>';
+}
+function edCell(r,c){return $('#edTable').querySelector(`td.cell[data-r="${r}"][data-c="${c}"]`);}
+async function edCommit(td){
+  const sheet=edCurSheet(),r=+td.dataset.r,c=+td.dataset.c;
+  const nv=td.innerText.replace(/\n$/,''),ov=td.dataset.v;
+  if(nv===ov)return;
+  td.dataset.v=nv;
+  const writes=[{r,c,v:nv}];
+  // traceability: a Test Result edited here stamps Tested By / Tested On like the Test Cases view
+  const s=MODEL.suites.find(x=>x.sheet===sheet);
+  if(s&&r>s.hdrIdx&&c===s.col.res){const cu=currentUser();
+    const row=s.rows.find(x=>x._r===r)||{_r:r};
+    row.result=normResult(nv);row.testedBy=cu.n;row.testedOn=today();
+    caseWrites(s,row).forEach(w=>{if(!(w.r===r&&w.c===c))writes.push(w);});
+    if(row.id)saveEdit(row.id,{result:row.result,by:row.testedBy,on:row.testedOn});
+  }
+  const before=sheetAoa(MODEL.wb.Sheets[sheet]).reduce((m,x)=>Math.max(m,x.length),0);
+  td.classList.remove('err');td.classList.add('saving');
+  const p=commitCells(sheet,writes);
+  reparse();
+  // show stamped cells in place; redraw only if the grid grew
+  let redraw=false;
+  writes.forEach(w=>{if(w.r===r&&w.c===c)return;const x=edCell(w.r,w.c);if(x){x.innerText=w.v;x.dataset.v=w.v;}else redraw=true;});
+  if(redraw||writes.some(w=>w.c>=before))renderSheet();
+  try{await p;const x=edCell(r,c);if(x)x.classList.remove('saving');}
+  catch(err){const x=edCell(r,c);if(x){x.classList.remove('saving');x.classList.add('err');}
+    setSync('● Sync error','var(--fail)');alert('Could not save to Google Sheet: '+(err.message||err));}
+}
+function nextId(s){
+  // suggest the next ID from the last case id, e.g. TC_LOG_006 -> TC_LOG_007
+  const last=s&&s.rows.length?s.rows[s.rows.length-1].id:'';const m=last.match(/^(.*?)(\d+)$/);
+  return m?m[1]+String(+m[2]+1).padStart(m[2].length,'0'):'';
+}
+function edAddRow(){
+  const sheet=edCurSheet(),ws=MODEL.wb.Sheets[sheet];
+  const range=ws['!ref']?XLSX.utils.decode_range(ws['!ref']):{s:{r:0,c:0},e:{r:-1,c:0}};
+  const r=range.e.r+1,s=MODEL.suites.find(x=>x.sheet===sheet);
+  const id=s?nextId(s):'';
+  let p;
+  if(id&&s.col.id>=0)p=commitCells(sheet,[{r,c:s.col.id,v:id}]);
+  else{range.e.r=r;ws['!ref']=XLSX.utils.encode_range(range);p=Promise.resolve();}
+  reparse();edState.q='';$('#edSearch').value='';renderSheet();
+  const first=edCell(r,s&&id?(s.col.title>=0?s.col.title:0):0);
+  if(first){first.scrollIntoView({block:'center'});first.focus();}
+  p.catch(err=>{setSync('● Sync error','var(--fail)');alert('Could not add the row in Google Sheet: '+(err.message||err));});
+}
+function edAddCol(){
+  const sheet=edCurSheet(),name=prompt('Name of the new column (header):','');
+  if(name===null)return;
+  const aoa=sheetAoa(MODEL.wb.Sheets[sheet]);
+  const c=Math.max(0,...aoa.map(x=>x.length)),hr=edHeaderRow(sheet);
+  const p=commitCells(sheet,[{r:hr,c,v:name.trim()}]);
+  reparse();renderSheet();
+  const wrap=document.querySelector('.sheet-wrap');wrap.scrollLeft=wrap.scrollWidth;
+  p.catch(err=>{setSync('● Sync error','var(--fail)');alert('Could not add the column in Google Sheet: '+(err.message||err));});
+}
 function showView(v){
   document.querySelectorAll('nav.tabs button').forEach(b=>b.classList.toggle('active',b.dataset.view===v));
   document.querySelectorAll('.view').forEach(s=>s.classList.add('hidden'));
   $('#view-'+v).classList.remove('hidden');
-  if(v==='overview')renderOverview();if(v==='cases')renderCases();if(v==='bugs')renderBugs();
+  if(v==='overview')renderOverview();if(v==='cases')renderCases();if(v==='bugs')renderBugs();if(v==='sheet')renderSheet();
 }
 function handleFiles(files){const f=files[0];if(!f)return;
   const rd=new FileReader();rd.onload=e=>loadData(new Uint8Array(e.target.result),f.name);rd.readAsArrayBuffer(f);}
@@ -948,8 +1103,20 @@ $('#bugSheet').onchange=e=>{bugFilter.sheet=e.target.value;renderBugs();};
 $('#bugModule').onchange=e=>{bugFilter.module=e.target.value;renderBugs();};
 $('#bugStatus').onchange=e=>{bugFilter.status=e.target.value;renderBugs();};
 $('#bugSearch').oninput=e=>{bugFilter.q=e.target.value;renderBugs();};
-document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{
-  document.querySelectorAll('.chip').forEach(x=>x.classList.remove('active'));
+$('#edSheet').onchange=e=>{edState.sheet=e.target.value;edState.q='';$('#edSearch').value='';renderSheet();};
+$('#edSearch').oninput=e=>{edState.q=e.target.value;renderSheet();};
+$('#edAddRow').onclick=edAddRow;
+$('#edAddCol').onclick=edAddCol;
+const edT=$('#edTable');
+edT.addEventListener('focusout',e=>{const td=e.target.closest&&e.target.closest('td.cell');if(td)edCommit(td);});
+edT.addEventListener('keydown',e=>{const td=e.target.closest&&e.target.closest('td.cell');if(!td)return;
+  if(e.key==='Escape'){td.innerText=td.dataset.v;td.blur();}
+  else if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const r=+td.dataset.r,c=+td.dataset.c;td.blur();
+    const nx=edCell(r+1,c);if(nx)nx.focus();}});
+edT.addEventListener('paste',e=>{if(!e.target.closest||!e.target.closest('td.cell'))return;e.preventDefault();
+  document.execCommand('insertText',false,(e.clipboardData||window.clipboardData).getData('text/plain'));});
+document.querySelectorAll('#view-cases .chip').forEach(c=>c.onclick=()=>{
+  document.querySelectorAll('#view-cases .chip').forEach(x=>x.classList.remove('active'));
   c.classList.add('active');caseFilter.r=c.dataset.r;renderCases();});
 </script>
 </body>
