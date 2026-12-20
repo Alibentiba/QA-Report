@@ -173,6 +173,15 @@
   .ss-opt.sel{color:var(--brand);font-weight:700}
   .ss-empty{padding:8px 10px;color:var(--muted);font-size:12.5px}
   .ss-count{padding:6px 10px 2px;margin-top:6px;border-top:1px solid var(--line);color:var(--muted);font-size:11.5px}
+  /* inline cell editing in Test Cases */
+  td.ed{position:relative;padding-right:36px}
+  .cell-edit{position:absolute;top:6px;right:6px;padding:2px 6px;font-size:11px;line-height:1.3;border-radius:6px;opacity:0;transition:.12s}
+  #caseTable tr:hover .cell-edit,.cell-edit:focus{opacity:.9}
+  td.ed.editing .cell-edit{display:none}
+  td.ed .ev[contenteditable="true"]{display:block;min-height:1.5em;padding:3px 5px;border-radius:5px;outline:2px solid var(--accent);background:#1a222c;color:var(--ink);white-space:pre-wrap;cursor:text}
+  td.ed.saving{background:rgba(245,158,11,.10)}
+  td.ed.saved{background:rgba(25,181,98,.12)}
+  td.ed.err{background:rgba(239,68,68,.16)}
   .hidden{display:none !important}
   footer{color:var(--muted);font-size:11.5px;text-align:center;padding:24px}
   a{color:var(--brand)}
@@ -739,14 +748,14 @@ function renderCases(){
     typeSel.value=caseFilter.type;if(typeSel.value!==caseFilter.type){caseFilter.type='__all';typeSel.value='__all';}}
   let rows=[];
   gSuites.filter(s=>caseFilter.sheet==='__all'||s.name===caseFilter.sheet)
-    .forEach(s=>s.rows.forEach(r=>rows.push(Object.assign(r,{suite:s.name}))));
+    .forEach(s=>{const si=MODEL.suites.indexOf(s);s.rows.forEach(r=>rows.push(Object.assign(r,{suite:s.name,_si:si})));});
   if(caseFilter.r!=='all')rows=rows.filter(r=>r.result===caseFilter.r);
   if(caseFilter.type!=='__all')rows=rows.filter(r=>(r.type||'')===caseFilter.type);
   if(caseFilter.q){const q=caseFilter.q.toLowerCase();
     rows=rows.filter(r=>(r.id+' '+r.title+' '+r.category+' '+r.remarks+' '+r.suite).toLowerCase().includes(q));}
   if(caseSort.col&&CASE_GET[caseSort.col]){const g=CASE_GET[caseSort.col];
     rows=rows.slice().sort((a,b)=>{const x=g(a),y=g(b);return x<y?-caseSort.dir:x>y?caseSort.dir:0;});}
-  $('#caseCount').textContent=`${rows.length} case${rows.length!==1?'s':''} shown · click a Result to set it (your name is stamped automatically)`;
+  $('#caseCount').textContent=`${rows.length} case${rows.length!==1?'s':''} shown · click a Result to set it (your name is stamped automatically)`+(MODEL.wb?' · ✏️ or double-click Title, Type or Remarks to edit':'');
   const t=$('#caseTable');
   const cols=[['id','ID'],['suite','Suite'],['title','Title'],['type','Type'],['result','Result'],['by','Tested By']];
   t.innerHTML='<thead><tr>'+cols.map(([k,l])=>`<th class="sortable" data-col="${k}">${l}${caseSort.col===k?` <span class="arr">${caseSort.dir>0?'▲':'▼'}</span>`:''}</th>`).join('')+'<th>Remarks</th></tr></thead>';
@@ -754,10 +763,11 @@ function renderCases(){
   rows.forEach(r=>{
     const tr=el('tr',r.edited?{class:'edited'}:{});
     const opts=['Pass','Fail','Blocked','NT','Blank'].map(o=>`<option value="${o}" ${r.result===o?'selected':''}>${o==='NT'?'Not Tested':o==='Blank'?'—':o}</option>`).join('');
-    tr.innerHTML=`<td class="id">${esc(r.id)}</td><td>${esc(r.suite)}</td><td>${esc(r.title)}</td><td>${r.type?`<span class="tag">${esc(r.type)}</span>`:''}</td>`+
+    const ed=(f,cls,inner)=>MODEL.wb?`<td class="ed ${cls}" data-f="${f}" data-si="${r._si}" data-r="${r._r}">${inner}<button type="button" class="cell-edit" title="Edit">✏️</button></td>`:`<td class="${cls}">${inner}</td>`;
+    tr.innerHTML=`<td class="id">${esc(r.id)}</td><td>${esc(r.suite)}</td>`+ed('title','',`<span class="ev">${esc(r.title)}</span>`)+ed('type','',`<span class="ev${r.type?' tag':''}">${esc(r.type)}</span>`)+
       `<td><select class="res-edit b-${r.result}" data-id="${esc(r.id)}">${opts}</select></td>`+
       `<td class="by">${esc(r.testedBy||'')}${r.testedOn?'<br>'+esc(r.testedOn):''}</td>`+
-      `<td class="rem">${esc(r.remarks)}</td>`;
+      ed('remarks','rem',`<span class="ev">${esc(r.remarks)}</span>`);
     tb.appendChild(tr);
   });
   t.appendChild(tb);
@@ -765,6 +775,39 @@ function renderCases(){
   t.querySelectorAll('th.sortable').forEach(th=>th.onclick=()=>{const c=th.dataset.col;
     if(caseSort.col===c)caseSort.dir*=-1;else{caseSort.col=c;caseSort.dir=1;}renderCases();});
 }
+const CASE_FIELD={title:{col:'title',hdr:'Title'},type:{col:'type',hdr:'Test Type'},remarks:{col:'rem',hdr:'Remarks'}};
+function caseEditStart(td){
+  if(td.classList.contains('editing'))return;
+  const sp=td.querySelector('.ev');td.classList.add('editing');sp.classList.remove('tag');
+  sp.dataset.old=sp.innerText;sp.contentEditable='true';sp.focus();
+  const rg=document.createRange();rg.selectNodeContents(sp);rg.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(rg);
+}
+function caseEditEnd(td,save){
+  const sp=td.querySelector('.ev');if(!td.classList.contains('editing'))return;
+  sp.contentEditable='false';td.classList.remove('editing');
+  if(!save){sp.innerText=sp.dataset.old;}
+  const nv=sp.innerText.replace(/\n$/,'');
+  if(td.dataset.f==='type'&&nv)sp.classList.add('tag');
+  if(!save||nv===sp.dataset.old)return;
+  const s=MODEL.suites[+td.dataset.si],row=s&&s.rows.find(x=>x._r===+td.dataset.r),F=CASE_FIELD[td.dataset.f];
+  if(!row||!F)return;
+  const w=[];let c=s.col[F.col];
+  if(c<0){c=s.width++;s.col[F.col]=c;w.push({r:s.hdrIdx,c,v:F.hdr});} // column didn't exist yet: create its header
+  w.push({r:row._r,c,v:nv});row[td.dataset.f]=nv;
+  td.classList.remove('saved','err');td.classList.add('saving');
+  commitCells(s.sheet,w).then(()=>{td.classList.remove('saving');td.classList.add('saved');setTimeout(()=>td.classList.remove('saved'),1200);},
+    err=>{td.classList.remove('saving');td.classList.add('err');setSync('● Sync error','var(--fail)');alert('Could not save to Google Sheet: '+(err.message||err));});
+}
+(function wireCaseEdit(){const t=document.getElementById('caseTable');
+  t.addEventListener('click',e=>{const b=e.target.closest('.cell-edit');if(b)caseEditStart(b.closest('td'));});
+  t.addEventListener('dblclick',e=>{const td=e.target.closest('td.ed');if(td)caseEditStart(td);});
+  t.addEventListener('focusout',e=>{const sp=e.target.closest&&e.target.closest('.ev');if(sp&&sp.isContentEditable)caseEditEnd(sp.closest('td'),true);});
+  t.addEventListener('keydown',e=>{const sp=e.target.closest&&e.target.closest('.ev');if(!sp||!sp.isContentEditable)return;
+    if(e.key==='Escape'){e.preventDefault();caseEditEnd(sp.closest('td'),false);}
+    else if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sp.blur();}});
+  t.addEventListener('paste',e=>{const sp=e.target.closest&&e.target.closest('.ev');if(!sp||!sp.isContentEditable)return;e.preventDefault();
+    document.execCommand('insertText',false,(e.clipboardData||window.clipboardData).getData('text/plain'));});
+})();
 function onResultChange(e){
   const id=e.target.dataset.id,val=e.target.value;const cu=currentUser();
   let msuite=null,mrow=null;
