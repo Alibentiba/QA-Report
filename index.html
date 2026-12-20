@@ -158,6 +158,20 @@
   #edTable td.saving{background:rgba(245,158,11,.14)}
   #edTable td.err{background:rgba(239,68,68,.18)}
   .ed-note{color:var(--muted);font-size:12px;margin:0 0 10px}
+  /* searchable dropdown (wraps a native <select>) */
+  .ss{position:relative;display:inline-block}
+  .ss-btn{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:190px;max-width:320px;padding:8px 10px;text-align:left}
+  .ss-btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ss-btn::after{content:"▾";color:var(--muted);font-size:11px}
+  .ss-pop{position:absolute;top:calc(100% + 4px);left:0;z-index:40;min-width:100%;width:max-content;max-width:420px;
+    background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:6px}
+  .ss-pop input{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+  .ss-pop input:focus{outline:none;border-color:var(--accent)}
+  .ss-list{max-height:320px;overflow:auto;margin-top:6px}
+  .ss-opt{padding:7px 10px;border-radius:7px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ss-opt.hl{background:#1d2732}
+  .ss-opt.sel{color:var(--brand);font-weight:700}
+  .ss-empty{padding:8px 10px;color:var(--muted);font-size:12.5px}
   .hidden{display:none !important}
   footer{color:var(--muted);font-size:11.5px;text-align:center;padding:24px}
   a{color:var(--brand)}
@@ -564,17 +578,21 @@ function parseWorkbook(wb){
     const aoa=sheetAoa(ws);
     if(!aoa.length)return;
     let hdrIdx=-1,isCase=false,isBug=/bug/i.test(name);
-    for(let i=0;i<Math.min(12,aoa.length);i++){
+    // test-case header: "Test Result", or a Result/Status column next to a test-case ID column
+    const RES_RE=/^(test\s*)?result$|^(execution|test)\s*status$|^status$/, ID_RE=/tc\s*id|test\s*case(\s*id)?$|^id$|^tc$|^tc\s*no/;
+    for(let i=0;i<Math.min(20,aoa.length);i++){
       const cells=aoa[i].map(c=>norm(c).toLowerCase());
       if(cells.some(c=>c==='test result')){hdrIdx=i;isCase=true;break;}
       if(isBug&&cells.some(c=>/severity|status|bug id|summary|^title$/.test(c))){hdrIdx=i;break;}
+      if(!isBug&&cells.some(c=>RES_RE.test(c))&&cells.some(c=>ID_RE.test(c))){hdrIdx=i;isCase=true;break;}
     }
     if(hdrIdx<0)return;
     const hdr=aoa[hdrIdx].map(c=>norm(c));
     const find=re=>hdr.findIndex(h=>re.test(h.toLowerCase()));
     if(isCase){
-      const col={id:Math.max(0,find(/tc\s*id|test case id|^id$/)),cat:find(/category/),
-        title:find(/title|scenario/),pri:find(/priority/),res:find(/test result|^result$/),
+      const tr=find(/test result/);
+      const col={id:Math.max(0,find(ID_RE)),cat:find(/category/),
+        title:find(/title|scenario/),pri:find(/priority/),res:tr>=0?tr:find(RES_RE),
         rem:find(/remark|actual/),type:find(/test type/),
         by:find(/tested by|executed by/),on:find(/tested on|test date|executed on/)};
       const rows=[];
@@ -944,12 +962,17 @@ async function gConnectLoad(){
     const ranges=titles.map(t=>'ranges='+encodeURIComponent("'"+t.replace(/'/g,"''")+"'")).join('&');
     const vals=await gApi('https://sheets.googleapis.com/v4/spreadsheets/'+ssid+'/values:batchGet?'+ranges+'&majorDimension=ROWS');
     const wb=XLSX.utils.book_new();let ok=0;const titleMap={},grid={};
-    (vals.valueRanges||[]).forEach((vr,i)=>{const aoa=vr.values||[];if(aoa.length){
-      const nm=titles[i].slice(0,31);XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),nm);
+    // every tab is loaded — empty ones too, so they can be filled in from the Sheet editor
+    const used=new Set();
+    (vals.valueRanges||[]).forEach((vr,i)=>{const aoa=vr.values||[];
+      let nm=titles[i].slice(0,31).replace(/[\\\/?*\[\]:]/g,'_')||('Sheet'+(i+1));
+      for(let k=2;used.has(nm.toLowerCase());k++)nm=titles[i].slice(0,28)+'~'+k; // 31-char names that collide
+      used.add(nm.toLowerCase());
+      XLSX.utils.book_append_sheet(wb,aoa.length?XLSX.utils.aoa_to_sheet(aoa):{},nm);
       const stored=wb.SheetNames[wb.SheetNames.length-1];
       titleMap[stored]=titles[i];titleMap[stored.trim()]=titles[i];
       const gp=props[i].gridProperties||{};grid[titles[i]]={sheetId:props[i].sheetId,rows:gp.rowCount||0,cols:gp.columnCount||0};
-      ok++;}});
+      if(aoa.length)ok++;});
     if(!ok)throw new Error('No data rows were returned from the sheet.');
     if(ingest(wb,'Google (live sync)',{ssid,connected:true,titleMap,grid},meta.properties&&meta.properties.title)){
       setSync('● Live sync on','var(--brand)');
@@ -1075,6 +1098,47 @@ function showView(v){
 }
 function handleFiles(files){const f=files[0];if(!f)return;
   const rd=new FileReader();rd.onload=e=>loadData(new Uint8Array(e.target.result),f.name);rd.readAsArrayBuffer(f);}
+
+/* ============ SEARCHABLE DROPDOWNS ============ */
+// Keeps the native <select> as the source of truth (value, options, onchange, display)
+// and draws a button + popup with a search box on top of it.
+function makeSearchable(sel){
+  const wrap=el('div',{class:'ss'}),btn=el('button',{type:'button',class:'ss-btn'},'<span></span>');
+  sel.parentNode.insertBefore(wrap,sel);wrap.appendChild(btn);wrap.appendChild(sel);sel.hidden=true;
+  let pop=null,hl=0,items=[];
+  const label=()=>{const o=sel.options[sel.selectedIndex];btn.firstChild.textContent=o?o.text:'';btn.title=o?o.text:'';};
+  const close=()=>{if(pop){pop.remove();pop=null;}};
+  const pick=v=>{close();if(sel.value!==v){sel.value=v;sel.dispatchEvent(new Event('change'));}label();btn.focus();};
+  const draw=q=>{
+    const list=pop.querySelector('.ss-list');q=q.trim().toLowerCase();
+    items=[...sel.options].filter(o=>!q||o.text.toLowerCase().includes(q));
+    hl=Math.max(0,items.findIndex(o=>o.value===sel.value));
+    list.innerHTML=items.length?items.map((o,i)=>`<div class="ss-opt${o.value===sel.value?' sel':''}${i===hl?' hl':''}" data-i="${i}">${esc(o.text)}</div>`).join('')
+      :'<div class="ss-empty">No match</div>';
+    const h=list.querySelector('.hl');if(h)h.scrollIntoView({block:'nearest'});
+  };
+  const move=d=>{if(!items.length)return;hl=(hl+d+items.length)%items.length;
+    pop.querySelectorAll('.ss-opt').forEach((x,i)=>x.classList.toggle('hl',i===hl));
+    const h=pop.querySelector('.ss-opt.hl');if(h)h.scrollIntoView({block:'nearest'});};
+  btn.onclick=()=>{if(pop)return close();
+    document.dispatchEvent(new Event('ss-close'));
+    pop=el('div',{class:'ss-pop'},'<input type="search" placeholder="Search…"><div class="ss-list"></div>');wrap.appendChild(pop);
+    const inp=pop.querySelector('input');draw('');inp.focus();
+    inp.oninput=()=>draw(inp.value);
+    inp.onkeydown=e=>{if(e.key==='ArrowDown'){e.preventDefault();move(1);}else if(e.key==='ArrowUp'){e.preventDefault();move(-1);}
+      else if(e.key==='Enter'){e.preventDefault();if(items[hl])pick(items[hl].value);}else if(e.key==='Escape'){close();btn.focus();}};
+    pop.querySelector('.ss-list').onmousedown=e=>{const o=e.target.closest('.ss-opt');if(o){e.preventDefault();pick(items[+o.dataset.i].value);}};
+  };
+  document.addEventListener('ss-close',()=>{if(pop&&!wrap.contains(document.activeElement))close();});
+  document.addEventListener('mousedown',e=>{if(pop&&!wrap.contains(e.target))close();});
+  // keep the button in sync when code changes the options, the value, or hides the select
+  new MutationObserver(label).observe(sel,{childList:true,subtree:true});
+  const d=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value');
+  Object.defineProperty(sel,'value',{get(){return d.get.call(this);},set(v){d.set.call(this,v);label();},configurable:true});
+  const sd=sel.style;new MutationObserver(()=>{wrap.style.display=sd.display==='none'?'none':'';}).observe(sel,{attributes:true,attributeFilter:['style']});
+  label();
+}
+['#caseSheet','#caseType','#bugSheet','#bugModule','#bugStatus','#edSheet'].forEach(s=>makeSearchable($(s)));
 
 /* ============ WIRE UP ============ */
 initAuth();
