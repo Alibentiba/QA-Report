@@ -172,6 +172,7 @@
   .ss-opt.hl{background:#1d2732}
   .ss-opt.sel{color:var(--brand);font-weight:700}
   .ss-empty{padding:8px 10px;color:var(--muted);font-size:12.5px}
+  .ss-count{padding:6px 10px 2px;margin-top:6px;border-top:1px solid var(--line);color:var(--muted);font-size:11.5px}
   .hidden{display:none !important}
   footer{color:var(--muted);font-size:11.5px;text-align:center;padding:24px}
   a{color:var(--brand)}
@@ -296,8 +297,9 @@
 
   <section id="view-cases" class="view hidden">
     <div class="controls">
-      <select id="caseSheet"></select>
-      <select id="caseType"><option value="__all">All test types</option></select>
+      <select id="caseGroup" data-noun="groups"></select>
+      <select id="caseSheet" data-noun="suites"></select>
+      <select id="caseType" data-noun="types"><option value="__all">All test types</option></select>
       <input type="search" id="caseSearch" placeholder="Search ID, title, category, remarks…">
       <span class="chip all active" data-r="all">All</span>
       <span class="chip Pass" data-r="Pass">Pass</span>
@@ -311,9 +313,10 @@
 
   <section id="view-bugs" class="view hidden">
     <div class="controls">
-      <select id="bugSheet"></select>
-      <select id="bugModule"><option value="__all">All modules</option></select>
-      <select id="bugStatus"><option value="__all">All statuses</option></select>
+      <select id="bugGroup" data-noun="groups"></select>
+      <select id="bugSheet" data-noun="bug lists"></select>
+      <select id="bugModule" data-noun="modules"><option value="__all">All modules</option></select>
+      <select id="bugStatus" data-noun="statuses"><option value="__all">All statuses</option></select>
       <input type="search" id="bugSearch" placeholder="Search bugs…">
     </div>
     <div class="controls" id="bugSevChips"></div>
@@ -323,7 +326,8 @@
 
   <section id="view-sheet" class="view hidden">
     <div class="controls">
-      <select id="edSheet"></select>
+      <select id="edGroup" data-noun="groups"></select>
+      <select id="edSheet" data-noun="tabs"></select>
       <input type="search" id="edSearch" placeholder="Filter rows…">
       <button class="btn-sm" id="edAddRow">＋ Row</button>
       <button class="btn-sm" id="edAddCol">＋ Column</button>
@@ -652,7 +656,7 @@ function reparse(){
   const m=parseWorkbook(MODEL.wb);MODEL.suites=m.suites;MODEL.bugs=m.bugs;
   if(!MODEL.google)markEdited();
   MODEL.agg=aggregate(MODEL);
-  ['#caseSheet','#bugSheet','#caseType','#bugModule'].forEach(s=>$(s).dataset.init='');
+  ['#caseGroup','#caseSheet','#bugGroup','#bugSheet','#caseType','#bugModule','#edGroup','#edSheet'].forEach(s=>$(s).dataset.init='');
   $('#buildChip').textContent=`${MODEL.agg.total} cases · ${MODEL.agg.bugTotal} bugs`;
 }
 // write to workbook, then push to Google if live; returns a promise
@@ -698,14 +702,34 @@ function renderOverview(){
 }
 
 /* ============ CASES (editable, filter + sort) ============ */
-let caseFilter={sheet:'__all',q:'',r:'all',type:'__all'};
+/* ===== tab groups (by area of the product, from the tab name) ===== */
+const GROUPS=['Summary','Mobile','Web (Hospital Admin)','Super Admin','Doctor & Integration','Other'];
+function groupOf(name){const s=String(name).trim().toLowerCase();
+  if(/summary|test report/.test(s))return'Summary';
+  if(/^sa\b|super admin/.test(s))return'Super Admin';
+  if(/^dr\b|^int\b|doctor|integration/.test(s))return'Doctor & Integration';
+  if(/^mobile|^login|^sign\s*up|^home$|^booking|my health|^specialt|^tele|^profile/.test(s))return'Mobile';
+  if(/^ha\b|hospital|package|^events?$|^bugs$|admin web/.test(s))return'Web (Hospital Admin)';
+  return'Other';}
+const inGroup=(g,name)=>g==='__all'||groupOf(name)===g;
+// fills a group <select> with "All groups · N noun" + one option per group present, each with its count
+function fillGroupSel(sel,names,noun,cur){
+  const cnt={};names.forEach(n=>{const g=groupOf(n);cnt[g]=(cnt[g]||0)+1;});
+  sel.innerHTML=`<option value="__all">All groups · ${names.length} ${noun}</option>`+
+    GROUPS.filter(g=>cnt[g]).map(g=>`<option value="${esc(g)}">${esc(g)} · ${cnt[g]}</option>`).join('');
+  sel.value=cur;if(sel.value!==cur)sel.value='__all';sel.dataset.init=1;return sel.value;
+}
+let caseFilter={group:'__all',sheet:'__all',q:'',r:'all',type:'__all'};
 let caseSort={col:null,dir:1};
 const CASE_GET={id:r=>(r.id||'').toLowerCase(),suite:r=>(r.suite||'').toLowerCase(),title:r=>(r.title||'').toLowerCase(),
   type:r=>(r.type||'').toLowerCase(),result:r=>R_ORDER.indexOf(r.result),by:r=>(r.testedBy||'').toLowerCase()};
 function renderCases(){
+  const gSel=$('#caseGroup');
+  if(!gSel.dataset.init)caseFilter.group=fillGroupSel(gSel,MODEL.suites.map(s=>s.name),'suites',caseFilter.group);
+  const gSuites=MODEL.suites.filter(s=>inGroup(caseFilter.group,s.name));
   const sel=$('#caseSheet');
-  if(!sel.dataset.init){sel.innerHTML='<option value="__all">All test suites</option>'+
-    MODEL.suites.map(s=>`<option value="${esc(s.name)}">${esc(s.name)} (${s.rows.length})</option>`).join('');sel.dataset.init=1;
+  if(!sel.dataset.init){sel.innerHTML=`<option value="__all">All test suites · ${gSuites.length}</option>`+
+    gSuites.map(s=>`<option value="${esc(s.name)}">${esc(s.name)} (${s.rows.length})</option>`).join('');sel.dataset.init=1;
     sel.value=caseFilter.sheet;if(sel.value!==caseFilter.sheet){caseFilter.sheet='__all';sel.value='__all';}}
   const typeSel=$('#caseType');
   if(!typeSel.dataset.init){const types=[...new Set([].concat(...MODEL.suites.map(s=>s.rows.map(r=>r.type).filter(Boolean))))].sort();
@@ -713,7 +737,7 @@ function renderCases(){
     typeSel.style.display=types.length?'':'none';typeSel.dataset.init=1;
     typeSel.value=caseFilter.type;if(typeSel.value!==caseFilter.type){caseFilter.type='__all';typeSel.value='__all';}}
   let rows=[];
-  MODEL.suites.filter(s=>caseFilter.sheet==='__all'||s.name===caseFilter.sheet)
+  gSuites.filter(s=>caseFilter.sheet==='__all'||s.name===caseFilter.sheet)
     .forEach(s=>s.rows.forEach(r=>rows.push(Object.assign(r,{suite:s.name}))));
   if(caseFilter.r!=='all')rows=rows.filter(r=>r.result===caseFilter.r);
   if(caseFilter.type!=='__all')rows=rows.filter(r=>(r.type||'')===caseFilter.type);
@@ -757,7 +781,7 @@ function onResultChange(e){
 }
 
 /* ============ BUGS (styled, filter + sort) ============ */
-let bugFilter={sheet:'__all',q:'',sev:'all',module:'__all',status:'__all'};
+let bugFilter={group:'__all',sheet:'__all',q:'',sev:'all',module:'__all',status:'__all'};
 let bugSort={col:null,dir:1};
 const SEV_COL={Critical:'#ef4444',High:'#f59e0b',Medium:'#38bdf8',Low:'#6b7f8c'};
 const SEV_RANK={Critical:0,High:1,Medium:2,Low:3,Other:4};
@@ -768,9 +792,12 @@ function statusClass(v){const s=norm(v).toLowerCase();
 function renderBugs(){
   if(!MODEL.bugs.length){$('#bugCount').textContent='No bug lists found in this source.';$('#bugTable').innerHTML='';$('#bugSevChips').innerHTML='';
     $('#bugModule').style.display='none';$('#bugStatus').style.display='none';return;}
+  const gSel=$('#bugGroup');
+  if(!gSel.dataset.init)bugFilter.group=fillGroupSel(gSel,MODEL.bugs.map(b=>b.name),'bug lists',bugFilter.group);
+  const gLists=MODEL.bugs.filter(b=>inGroup(bugFilter.group,b.name));
   const sel=$('#bugSheet');
-  if(!sel.dataset.init){sel.innerHTML='<option value="__all">All bug lists</option>'+
-    MODEL.bugs.map(b=>`<option value="${esc(b.name)}">${esc(b.name)} (${b.rows.length})</option>`).join('');sel.dataset.init=1;
+  if(!sel.dataset.init){sel.innerHTML=`<option value="__all">All bug lists · ${gLists.length}</option>`+
+    gLists.map(b=>`<option value="${esc(b.name)}">${esc(b.name)} (${b.rows.length})</option>`).join('');sel.dataset.init=1;
     sel.value=bugFilter.sheet;if(sel.value!==bugFilter.sheet){bugFilter.sheet='__all';sel.value='__all';}}
   // detect columns across ALL lists
   let allCols=[];MODEL.bugs.forEach(b=>b.header.forEach(h=>{if(!allCols.includes(h))allCols.push(h);}));
@@ -791,7 +818,7 @@ function renderBugs(){
     mSel.value=bugFilter.module;if(mSel.value!==bugFilter.module){bugFilter.module='__all';mSel.value='__all';}
     sSel.value=bugFilter.status;if(sSel.value!==bugFilter.status){bugFilter.status='__all';sSel.value='__all';}
   }
-  const lists=MODEL.bugs.filter(b=>bugFilter.sheet==='__all'||b.name===bugFilter.sheet);
+  const lists=gLists.filter(b=>bugFilter.sheet==='__all'||b.name===bugFilter.sheet);
   let rows=[];lists.forEach(b=>b.rows.forEach(r=>rows.push(Object.assign({__list:b.name},r))));
   // severity chips (counts for the selected list, before sev/text filter)
   const sc={Critical:0,High:0,Medium:0,Low:0,Other:0};
@@ -849,10 +876,11 @@ function ingest(wb,label,google,title){
   const m=parseWorkbook(wb);
   if(!m.suites.length&&!m.bugs.length){alert('No test-case or bug sheets recognised. Make sure the source has a "Test Result" column (test cases) or a bug list.');return false;}
   m.wb=wb;if(google)m.google=google;m.title=title||'';MODEL=m;fileKey=label;setTitle(title);
-  $('#navSheet').style.display='';$('#edSheet').dataset.init='';edState={sheet:null,q:''};$('#edSearch').value='';
+  $('#navSheet').style.display='';$('#edSheet').dataset.init='';$('#edGroup').dataset.init='';edState={group:'__all',sheet:null,q:''};$('#edSearch').value='';
   // reset dropdowns + filters for the new source
   $('#caseSheet').dataset.init='';$('#bugSheet').dataset.init='';$('#caseType').dataset.init='';$('#bugModule').dataset.init='';
-  caseFilter={sheet:'__all',q:'',r:'all',type:'__all'};bugFilter={sheet:'__all',q:'',sev:'all',module:'__all',status:'__all'};
+  caseFilter={group:'__all',sheet:'__all',q:'',r:'all',type:'__all'};bugFilter={group:'__all',sheet:'__all',q:'',sev:'all',module:'__all',status:'__all'};
+  $('#caseGroup').dataset.init='';$('#bugGroup').dataset.init='';
   caseSort={col:null,dir:1};bugSort={col:null,dir:1};
   $('#caseSearch').value='';$('#bugSearch').value='';
   document.querySelectorAll('#view-cases .chip').forEach(x=>x.classList.toggle('active',x.dataset.r==='all'));
@@ -1009,13 +1037,17 @@ async function pushCellsToGoogle(sheet,writes){
 }
 
 /* ============ SHEET EDITOR (edit any cell, add rows/columns) ============ */
-let edState={sheet:null,q:''};
-function edCurSheet(){const names=MODEL.wb.SheetNames;if(!edState.sheet||!names.includes(edState.sheet))edState.sheet=names[0];return edState.sheet;}
+let edState={group:'__all',sheet:null,q:''};
+function edNames(){return MODEL.wb.SheetNames.filter(n=>inGroup(edState.group,n));}
+function edCurSheet(){const names=edNames();if(!edState.sheet||!names.includes(edState.sheet))edState.sheet=names[0]||MODEL.wb.SheetNames[0];return edState.sheet;}
 function edHeaderRow(sheet){const s=MODEL.suites.find(x=>x.sheet===sheet)||MODEL.bugs.find(x=>x.sheet===sheet);return s?s.hdrIdx:0;}
 function renderSheet(){
   if(!MODEL||!MODEL.wb){$('#edTable').innerHTML='';$('#edNote').textContent='The sheet editor works with an uploaded file, a sheet link, or Live sync.';return;}
+  const gSel=$('#edGroup');
+  if(!gSel.dataset.init)edState.group=fillGroupSel(gSel,MODEL.wb.SheetNames,'tabs',edState.group);
   const sel=$('#edSheet'),name=edCurSheet();
-  if(!sel.dataset.init){sel.innerHTML=MODEL.wb.SheetNames.map(n=>`<option value="${esc(n)}">${esc(n.trim())}</option>`).join('');sel.dataset.init=1;}
+  // numbered by position in the spreadsheet (1 = first tab)
+  if(!sel.dataset.init){const all=MODEL.wb.SheetNames;sel.innerHTML=edNames().map(n=>`<option value="${esc(n)}">${all.indexOf(n)+1}. ${esc(n.trim())}</option>`).join('');sel.dataset.init=1;}
   sel.value=name;
   const aoa=sheetAoa(MODEL.wb.Sheets[name]);
   const nCols=Math.max(1,...aoa.map(r=>r.length)),hdr=edHeaderRow(name);
@@ -1116,13 +1148,15 @@ function makeSearchable(sel){
     list.innerHTML=items.length?items.map((o,i)=>`<div class="ss-opt${o.value===sel.value?' sel':''}${i===hl?' hl':''}" data-i="${i}">${esc(o.text)}</div>`).join('')
       :'<div class="ss-empty">No match</div>';
     const h=list.querySelector('.hl');if(h)h.scrollIntoView({block:'nearest'});
+    const real=o=>o.value!=='__all',total=[...sel.options].filter(real).length,shown=items.filter(real).length,noun=sel.dataset.noun||'items';
+    pop.querySelector('.ss-count').textContent=q?`${shown} of ${total} ${noun}`:`${total} ${noun}`;
   };
   const move=d=>{if(!items.length)return;hl=(hl+d+items.length)%items.length;
     pop.querySelectorAll('.ss-opt').forEach((x,i)=>x.classList.toggle('hl',i===hl));
     const h=pop.querySelector('.ss-opt.hl');if(h)h.scrollIntoView({block:'nearest'});};
   btn.onclick=()=>{if(pop)return close();
     document.dispatchEvent(new Event('ss-close'));
-    pop=el('div',{class:'ss-pop'},'<input type="search" placeholder="Search…"><div class="ss-list"></div>');wrap.appendChild(pop);
+    pop=el('div',{class:'ss-pop'},'<input type="search" placeholder="Search…"><div class="ss-list"></div><div class="ss-count"></div>');wrap.appendChild(pop);
     const inp=pop.querySelector('input');draw('');inp.focus();
     inp.oninput=()=>draw(inp.value);
     inp.onkeydown=e=>{if(e.key==='ArrowDown'){e.preventDefault();move(1);}else if(e.key==='ArrowUp'){e.preventDefault();move(-1);}
@@ -1138,7 +1172,7 @@ function makeSearchable(sel){
   const sd=sel.style;new MutationObserver(()=>{wrap.style.display=sd.display==='none'?'none':'';}).observe(sel,{attributes:true,attributeFilter:['style']});
   label();
 }
-['#caseSheet','#caseType','#bugSheet','#bugModule','#bugStatus','#edSheet'].forEach(s=>makeSearchable($(s)));
+['#caseGroup','#caseSheet','#caseType','#bugGroup','#bugSheet','#bugModule','#bugStatus','#edGroup','#edSheet'].forEach(s=>makeSearchable($(s)));
 
 /* ============ WIRE UP ============ */
 initAuth();
@@ -1167,6 +1201,9 @@ $('#bugSheet').onchange=e=>{bugFilter.sheet=e.target.value;renderBugs();};
 $('#bugModule').onchange=e=>{bugFilter.module=e.target.value;renderBugs();};
 $('#bugStatus').onchange=e=>{bugFilter.status=e.target.value;renderBugs();};
 $('#bugSearch').oninput=e=>{bugFilter.q=e.target.value;renderBugs();};
+$('#caseGroup').onchange=e=>{caseFilter.group=e.target.value;caseFilter.sheet='__all';$('#caseSheet').dataset.init='';renderCases();};
+$('#bugGroup').onchange=e=>{bugFilter.group=e.target.value;bugFilter.sheet='__all';$('#bugSheet').dataset.init='';renderBugs();};
+$('#edGroup').onchange=e=>{edState.group=e.target.value;edState.sheet=null;edState.q='';$('#edSearch').value='';$('#edSheet').dataset.init='';renderSheet();};
 $('#edSheet').onchange=e=>{edState.sheet=e.target.value;edState.q='';$('#edSearch').value='';renderSheet();};
 $('#edSearch').oninput=e=>{edState.q=e.target.value;renderSheet();};
 $('#edAddRow').onclick=edAddRow;
