@@ -897,7 +897,7 @@ function ingest(wb,label,google,title){
 function loadData(data,fileName){ ingest(XLSX.read(data,{type:'array'}),fileName,null,String(fileName).replace(/\.[^.]+$/,'')); }
 
 /* ============ LOAD FROM GOOGLE SHEET LINK (gviz JSONP, no backend) ============ */
-const TT1_TABS=["Test Report","Login Screen","Sign Up","Home","Booking","My Health Dashboard","Specialties Directory and Categ","Tele Consultation & Emergency D","Profile","Hospital Admin Web","HA Report","Health Packages and Payment","Hospital","Packages & Offers","Events","Bugs","Mobile Bugs","Summary","SA Login & Security","SA Dashboard","SA Partner Hospital","SA Hospital Portal & Doctors","SA Reports","SA Push & Doctor Content","SA Packages & Events","SA Roles & Permissions","SA App Configuration","SA Feedback & Themes","Super Admin Bugs","INT App-Web Booking","DR Dashboard","DR Profile & Availability","DR Reports","DR Security & Session","Doctor & Integration Bugs"];
+const TT1_TABS=["Test Report","Login Screen ","Sign Up","Home","Booking ","My Health Dashboard","Specialties Directory and Categ","Tele Consultation & Emergency D","Profile ","Hospital Admin Web","HA Report"," Health Packages and Payment ","Hospital "," Packages & Offers","Events","Bugs","Mobile Bugs","Summary","SA Login & Security","SA Dashboard","SA Partner Hospital","SA Hospital Portal & Doctors","SA Reports","SA Push & Doctor Content","SA Packages & Events","SA Roles & Permissions","SA App Configuration","SA Feedback & Themes","Super Admin Bugs","INT App-Web Booking","DR Dashboard","DR Profile & Availability","DR Reports","DR Security & Session","Doctor & Integration Bugs"];
 const LINK_URL_KEY='afiya_qa_link_url',LINK_TABS_KEY='afiya_qa_link_tabs';
 function gvizJSONP(id,sheet){
   return new Promise((resolve,reject)=>{
@@ -912,7 +912,7 @@ function gvizJSONP(id,sheet){
         resolve(rows);
       }catch(e){reject(e);}};
     s.onerror=()=>{cleanup();reject(new Error('load error'));};
-    s.src='https://docs.google.com/spreadsheets/d/'+id+'/gviz/tq?tqx=out:json;responseHandler:'+cb+'&headers=0&range=A1:AZ400&sheet='+encodeURIComponent(sheet);
+    s.src='https://docs.google.com/spreadsheets/d/'+id+'/gviz/tq?tqx=out:json;responseHandler:'+cb+'&headers=0&sheet='+encodeURIComponent(sheet);
     document.body.appendChild(s);
   });
 }
@@ -924,21 +924,48 @@ function openLink(){
 }
 async function connectLink(){
   const url=$('#linkUrl').value.trim();
-  const tabs=$('#linkTabs').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  // keep spaces inside/around names (real tabs like "Home " end with a space); only drop blank lines
+  const tabs=$('#linkTabs').value.split('\n').map(s=>s.replace(/\r$/,'')).filter(s=>s.trim());
   const mm=url.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
   if(!mm){$('#linkErr').textContent='That does not look like a Google Sheet URL.';return;}
   if(!tabs.length){$('#linkErr').textContent='No tab names given.';return;}
-  localStorage.setItem(LINK_URL_KEY,url);localStorage.setItem(LINK_TABS_KEY,tabs.join('\n'));
+  localStorage.setItem(LINK_URL_KEY,url);
   $('#linkErr').textContent='';$('#connectBtn').disabled=true;
   const id=mm[1];let done=0;$('#linkStatus').textContent='Loading 0/'+tabs.length+' tabs…';
-  const results=await Promise.all(tabs.map(name=>gvizJSONP(id,name)
-    .then(aoa=>({name,aoa}),()=>({name,aoa:null}))
-    .then(r=>{done++;$('#linkStatus').textContent='Loading '+done+'/'+tabs.length+' tabs…';return r;})));
-  const wb=XLSX.utils.book_new();let ok=0;
-  results.forEach(r=>{if(r.aoa&&r.aoa.length){XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(r.aoa),r.name.slice(0,31));ok++;}});
+  const fetchTab=name=>gvizJSONP(id,name).then(a=>a,()=>null);
+  const results=await Promise.all(tabs.map(name=>fetchTab(name)
+    .then(aoa=>{done++;$('#linkStatus').textContent='Loading '+done+'/'+tabs.length+' tabs…';return{name,aoa};})));
+  // Google silently returns the FIRST tab when a name doesn't match exactly.
+  // Spot those (identical content under several names) and retry with spacing variants.
+  const key=a=>a&&a.length?JSON.stringify(a):null;
+  const counts=()=>{const c={};results.forEach(r=>{const k=key(r.aoa);if(k)c[k]=(c[k]||0)+1;});return c;};
+  let c=counts();
+  const suspects=results.filter(r=>{const k=key(r.aoa);return r.aoa===null||(k&&c[k]>1);});
+  for(const [i,r] of suspects.entries()){
+    $('#linkStatus').textContent='Checking tab names '+(i+1)+'/'+suspects.length+'…';
+    const b=r.name.trim();
+    // a variant is right only if it returns content no other tab returned (i.e. not the first-tab fallback)
+    const others=new Set(results.filter(x=>x!==r).map(x=>key(x.aoa)).filter(Boolean));
+    for(const v of [b+' ',b,' '+b,' '+b+' ',b+'  ']){if(v===r.name)continue;
+      const a=await fetchTab(v),kk=key(a);if(kk&&!others.has(kk)){r.aoa=a;r.name=v;break;}}
+  }
+  c=counts();
+  const seen=new Set(),missing=[];
+  results.forEach(r=>{if(r.aoa===null){missing.push(r.name.trim());return;}
+    const k=key(r.aoa);if(k&&c[k]>1){if(seen.has(k)){missing.push(r.name.trim());r.aoa=null;return;}seen.add(k);}});
+  const wb=XLSX.utils.book_new(),used=new Set();let ok=0;
+  results.forEach((r,i)=>{if(r.aoa===null)return;
+    let nm=r.name.slice(0,31).replace(/[\\\/?*\[\]:]/g,'_')||('Sheet'+(i+1));
+    for(let k=2;used.has(nm.toLowerCase());k++)nm=r.name.slice(0,28)+'~'+k;used.add(nm.toLowerCase());
+    XLSX.utils.book_append_sheet(wb,r.aoa.length?XLSX.utils.aoa_to_sheet(r.aoa):{},nm);ok++;});
+  // remember the names that worked (with the corrected spacing) for next time
+  localStorage.setItem(LINK_TABS_KEY,results.filter(r=>r.aoa!==null).map(r=>r.name).concat(missing).join('\n'));
   $('#connectBtn').disabled=false;$('#linkStatus').textContent='';
   if(!ok){$('#linkErr').textContent='Could not read any tab. Make sure the sheet is shared “Anyone with the link → Viewer” (or you are signed in to Google in this browser), and the tab names match.';return;}
-  if(ingest(wb,'Google Sheet · '+ok+' tabs'))$('#linkModal').classList.add('hidden');
+  if(ingest(wb,'Google Sheet · '+ok+' tabs')){$('#linkModal').classList.add('hidden');
+    if(missing.length)alert(missing.length+' tab'+(missing.length>1?'s':'')+' could not be found by name and were skipped:\n\n• '+missing.join('\n• ')+
+      '\n\nFix: use ⚡ Live sync — it reads the exact tab names from Google (and remembers them for “Load from link” too). '+
+      'Or correct these names under “Advanced: which tabs to load”.');}
 }
 
 /* ===== GOOGLE SHEETS LIVE SYNC (OAuth + Sheets API, no backend) ===== */
@@ -1002,6 +1029,7 @@ async function gConnectLoad(){
       const gp=props[i].gridProperties||{};grid[titles[i]]={sheetId:props[i].sheetId,rows:gp.rowCount||0,cols:gp.columnCount||0};
       if(aoa.length)ok++;});
     if(!ok)throw new Error('No data rows were returned from the sheet.');
+    localStorage.setItem(LINK_TABS_KEY,titles.join('\n')); // exact names for 'Load from link' next time
     if(ingest(wb,'Google (live sync)',{ssid,connected:true,titleMap,grid},meta.properties&&meta.properties.title)){
       setSync('● Live sync on','var(--brand)');
       $('#gModal').classList.add('hidden');
