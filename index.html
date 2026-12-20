@@ -331,6 +331,7 @@
       <input type="search" id="edSearch" placeholder="Filter rows…">
       <button class="btn-sm" id="edAddRow">＋ Row</button>
       <button class="btn-sm" id="edAddCol">＋ Column</button>
+      <button class="btn-sm btn-danger" id="edClearCol" style="display:none">🧹 Clear column</button>
     </div>
     <p class="ed-note" id="edNote"></p>
     <div class="sheet-wrap"><table id="edTable"></table></div>
@@ -1082,6 +1083,7 @@ function renderSheet(){
   const live=MODEL.google&&MODEL.google.connected;
   $('#edNote').textContent=(live?'Live: every change saves straight to the Google Sheet. ':'Changes stay in this browser until you click ⬇ Download .xlsx. ')+
     'Click a cell to edit · Enter = save & go down · Shift+Enter = new line · Esc = cancel. Changing a Test Result here also stamps Tested By / Tested On.';
+  const cu=currentUser();$('#edClearCol').style.display=cu&&cu.role==='admin'?'':'none';
   const q=edState.q.toLowerCase();
   let h='<thead><tr><th class="rn">#</th>';
   for(let c=0;c<nCols;c++)h+=`<th>${colLetter(c)}</th>`;
@@ -1139,6 +1141,37 @@ function edAddRow(){
   const first=edCell(r,s&&id?(s.col.title>=0?s.col.title:0):0);
   if(first){first.scrollIntoView({block:'center'});first.focus();}
   p.catch(err=>{setSync('● Sync error','var(--fail)');alert('Could not add the row in Google Sheet: '+(err.message||err));});
+}
+// Admin: empty one column (by header name) in every tab that has it. Header stays.
+function edClearColumn(){
+  const name=prompt('Empty which column in ALL tabs?\nType the column header exactly (the header itself is kept):','Remarks');
+  if(name===null)return;const want=name.trim().toLowerCase();if(!want)return;
+  const targets=[];
+  MODEL.suites.concat(MODEL.bugs).forEach(s=>{const aoa=sheetAoa(MODEL.wb.Sheets[s.sheet]);const hdr=aoa[s.hdrIdx]||[];
+    hdr.forEach((hv,c)=>{if(norm(hv).toLowerCase()!==want)return;
+      let filled=0;for(let r=s.hdrIdx+1;r<aoa.length;r++)if(norm(aoa[r][c]))filled++;
+      targets.push({sheet:s.sheet,c,hdr:s.hdrIdx,rows:aoa.length,filled});});});
+  if(!targets.length){alert('No tab has a column named "'+name.trim()+'".');return;}
+  const cells=targets.reduce((a,t)=>a+t.filled,0);
+  if(!cells){alert('"'+name.trim()+'" is already empty in all '+targets.length+' tabs.');return;}
+  const live=MODEL.google&&MODEL.google.connected;
+  if(!confirm('Erase "'+name.trim()+'" in '+targets.length+' tabs — '+cells+' cells with text?\n\nThe header stays; only the cells below it are emptied.'+
+    (live?'\n\nThis also clears them in your Google Sheet. (Undo: Google Sheets → File → Version history.)':'\n\nClick ⬇ Download .xlsx afterwards to keep the change.')))return;
+  targets.forEach(t=>{const w=[];for(let r=t.hdr+1;r<t.rows;r++)w.push({r,c:t.c,v:''});if(w.length)writeWb(t.sheet,w);});
+  $('#exportBtn').style.display='';reparse();renderSheet();
+  if(live)queueG(()=>gClearColumns(targets)).then(()=>alert('Done — "'+name.trim()+'" emptied in '+targets.length+' tabs ('+cells+' cells), also in Google Sheets.'),
+    err=>{setSync('● Sync error','var(--fail)');alert('Cleared in the app, but Google Sheets refused: '+(err.message||err));});
+  else alert('Done — "'+name.trim()+'" emptied in '+targets.length+' tabs ('+cells+' cells).');
+}
+function gTitle(sheet){const g=MODEL.google;return(g.titleMap&&(g.titleMap[sheet]||g.titleMap[sheet.trim()]))||sheet;}
+async function gClearColumns(targets){
+  // one batchClear call: 'Tab'!G3:G for each column (from the row under the header to the bottom)
+  const ranges=targets.map(t=>{const L=colLetter(t.c);return "'"+gTitle(t.sheet).replace(/'/g,"''")+"'!"+L+(t.hdr+2)+':'+L;});
+  setSync('● Saving…','var(--accent)');
+  await gApi('https://sheets.googleapis.com/v4/spreadsheets/'+MODEL.google.ssid+'/values:batchClear',
+    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ranges})});
+  setSync('● Saved ✓','var(--brand)');
+  setTimeout(()=>{if(MODEL.google&&MODEL.google.connected)setSync('● Live sync on','var(--brand)');},1500);
 }
 function edAddCol(){
   const sheet=edCurSheet(),name=prompt('Name of the new column (header):','');
@@ -1236,6 +1269,7 @@ $('#edSheet').onchange=e=>{edState.sheet=e.target.value;edState.q='';$('#edSearc
 $('#edSearch').oninput=e=>{edState.q=e.target.value;renderSheet();};
 $('#edAddRow').onclick=edAddRow;
 $('#edAddCol').onclick=edAddCol;
+$('#edClearCol').onclick=edClearColumn;
 const edT=$('#edTable');
 edT.addEventListener('focusout',e=>{const td=e.target.closest&&e.target.closest('td.cell');if(td)edCommit(td);});
 edT.addEventListener('keydown',e=>{const td=e.target.closest&&e.target.closest('td.cell');if(!td)return;
