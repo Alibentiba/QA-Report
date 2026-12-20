@@ -531,8 +531,23 @@ function getUsers(){let u;try{u=JSON.parse(localStorage.getItem(UKEY))}catch(e){
   return u;}
 function saveUsers(u){localStorage.setItem(UKEY,JSON.stringify(u));}
 function currentUser(){if(CLOUD)return fbProfile;try{return JSON.parse(sessionStorage.getItem(SKEY))}catch(e){return null;}}
-function doLogin(user,pass){
-  const m=getUsers().find(x=>x.u.toLowerCase()===user.toLowerCase()&&x.p===pass);
+async function sha256(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
+function b64uEnc(o){return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function b64uDec(t){t=t.replace(/-/g,'+').replace(/_/g,'/');while(t.length%4)t+='=';return JSON.parse(decodeURIComponent(escape(atob(t))));}
+async function inviteLink(u){const h=u.h||await sha256(u.p);
+  return location.origin+location.pathname+'#invite='+b64uEnc({u:u.u,n:u.n,h,role:u.role});}
+// Opening an invite link adds that account to THIS browser (testers live in each browser's storage)
+function acceptInvite(){
+  const m=location.hash.match(/invite=([A-Za-z0-9_-]+)/); if(!m)return null;
+  history.replaceState(null,'',location.pathname+location.search);
+  try{const d=b64uDec(m[1]); if(!d.u||!d.h)return null;
+    const arr=getUsers().filter(x=>x.u.toLowerCase()!==String(d.u).toLowerCase());
+    arr.push({u:String(d.u),n:String(d.n||d.u),h:String(d.h),role:d.role==='admin'?'admin':'tester'}); saveUsers(arr); return d;
+  }catch(e){console.warn('Bad invite',e);return null;}
+}
+async function doLogin(user,pass){
+  const h=await sha256(pass);
+  const m=getUsers().find(x=>x.u.toLowerCase()===user.toLowerCase()&&(x.p===pass||(x.h&&x.h===h)));
   if(!m)return false;
   sessionStorage.setItem(SKEY,JSON.stringify({u:m.u,n:m.n,role:m.role}));return true;}
 function logout(){if(CLOUD&&fbAuth){fbAuth.signOut();return;}sessionStorage.removeItem(SKEY);location.reload();}
@@ -547,12 +562,14 @@ function showApp(){
 }
 function initAuth(){
   if(CLOUD){ cloudInitAuth(); return; }
+  const inv=acceptInvite();
   const only=getUsers().length===1&&getUsers()[0].role==='admin';
-  $('#loginHint').innerHTML = only ? 'Sign in with the admin account, then open <b>Testers</b> to add your testers.' : 'Enter the credentials your admin gave you.';
+  $('#loginHint').innerHTML = only ? 'Sign in with the admin account, then open <b>Testers</b> to add your testers.<br>Tester? Open the <b>invite link</b> your admin sent you.' : 'Enter the credentials your admin gave you.';
+  if(inv){ $('#lu').value=inv.u; $('#loginHint').innerHTML='✅ Account <b>'+esc(inv.n||inv.u)+'</b> was added to this browser. Enter your password to sign in.'; setTimeout(()=>$('#lp').focus(),50); }
   if(currentUser()) showApp();
-  $('#loginForm').addEventListener('submit',e=>{e.preventDefault();
-    if(doLogin($('#lu').value.trim(),$('#lp').value)){showApp();}
-    else{$('#lerr').textContent='Wrong username or password.';}});
+  $('#loginForm').addEventListener('submit',async e=>{e.preventDefault();
+    if(await doLogin($('#lu').value.trim(),$('#lp').value)){showApp();}
+    else{$('#lerr').innerHTML='Wrong username or password.'+(only?'<br><span style="color:var(--muted)">Testers are saved per browser — on a new browser or InPrivate window, open the invite link from your admin first.</span>':'');}});
   $('#logoutBtn').onclick=logout;
   $('#manageBtn').onclick=openUsers; $('#closeUsers').onclick=()=>$('#userModal').classList.add('hidden');
   $('#addUser').onclick=addUserFromForm;
@@ -565,19 +582,25 @@ function renderUserList(){
     r.innerHTML=`<span class="avatar">${esc((u.n||'?').slice(0,1).toUpperCase())}</span>
       <div style="flex:1"><b>${esc(u.n)}</b> <span style="color:var(--muted)">· ${esc(u.u)}</span></div>
       <span class="role-pill ${u.role==='admin'?'admin':''}">${esc(u.role)}</span>`;
+    const inv=el('button',{class:'btn-sm',title:'Copy a link that adds this account on another browser/PC'},'🔗 Invite link');
+    inv.onclick=()=>copyInvite(u,inv); r.appendChild(inv);
     const del=el('button',{class:'btn-sm btn-danger'},'Remove');
     del.onclick=()=>{if(getUsers().length<=1)return alert('At least one account is required.');
       const arr=getUsers().filter((_,j)=>j!==i);saveUsers(arr);renderUserList();};
     r.appendChild(del);box.appendChild(r);
   });
 }
+async function copyInvite(u,btn){const link=await inviteLink(u);
+  try{await navigator.clipboard.writeText(link); if(btn){const t=btn.textContent;btn.textContent='✓ Copied';setTimeout(()=>btn.textContent=t,1800);} }
+  catch(e){prompt('Copy this invite link and send it to '+u.n+':',link);}
+  $('#uerr').innerHTML='<span style="color:var(--muted)">Invite link for <b>'+esc(u.n)+'</b> copied — send it to them with their password. Opening it adds the account on their browser.</span>';}
 function addUserFromForm(){
   const n=$('#nuName').value.trim(),u=$('#nuUser').value.trim(),p=$('#nuPass').value,role=$('#nuRole').value;
   if(!n||!u||!p){$('#uerr').textContent='Fill name, username and password.';return;}
   const arr=getUsers();
   if(arr.some(x=>x.u.toLowerCase()===u.toLowerCase())){$('#uerr').textContent='That username already exists.';return;}
-  arr.push({u,n,p,role});saveUsers(arr);$('#uerr').textContent='';
-  $('#nuName').value=$('#nuUser').value=$('#nuPass').value='';renderUserList();
+  const nu={u,n,p,role}; arr.push(nu);saveUsers(arr);
+  $('#nuName').value=$('#nuUser').value=$('#nuPass').value='';renderUserList(); copyInvite(nu);
 }
 
 /* ============ DATA ============ */
