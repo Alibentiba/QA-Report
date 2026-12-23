@@ -130,6 +130,7 @@
   tr:last-child td{border-bottom:none}
   td.id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;white-space:nowrap}
   td.rem{color:var(--muted);font-size:12px;max-width:420px}
+  td.steps{font-size:12px;min-width:220px;max-width:360px;white-space:pre-line;line-height:1.5;color:var(--text,#e5e7eb)}
   .badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap}
   .b-Pass{background:var(--pass-bg);color:var(--pass)} .b-Fail{background:var(--fail-bg);color:var(--fail)}
   .b-Blocked{background:var(--blocked-bg);color:var(--blocked)} .b-NT{background:var(--nt-bg);color:var(--nt)}
@@ -312,7 +313,7 @@
       <select id="caseGroup" data-noun="groups"></select>
       <select id="caseSheet" data-noun="suites"></select>
       <select id="caseType" data-noun="types"><option value="__all">All test types</option></select>
-      <input type="search" id="caseSearch" placeholder="Search ID, title, category, remarks…">
+      <input type="search" id="caseSearch" placeholder="Search ID, title, steps, remarks…">
       <span class="chip all active" data-r="all">All</span>
       <span class="chip Pass" data-r="Pass">Pass</span>
       <span class="chip Fail" data-r="Fail">Fail</span>
@@ -451,7 +452,7 @@ function startCloudData(){
 }
 function buildCloudModel(casesArr,bugsArr){
   casesArr.sort((a,b)=>(a.order||0)-(b.order||0));
-  const sm={}; casesArr.forEach(c=>{(sm[c.suite]=sm[c.suite]||[]).push({_docId:c._docId,id:c.id,category:c.category||'',title:c.title||'',type:c.type||'',priority:c.priority||'',result:normResult(c.result),resultRaw:c.result||'',remarks:c.remarks||'',testedBy:c.testedBy||'',testedOn:c.testedOn||'',edited:!!c.testedBy});});
+  const sm={}; casesArr.forEach(c=>{(sm[c.suite]=sm[c.suite]||[]).push({_docId:c._docId,id:c.id,category:c.category||'',title:c.title||'',steps:c.steps||'',type:c.type||'',priority:c.priority||'',result:normResult(c.result),resultRaw:c.result||'',remarks:c.remarks||'',testedBy:c.testedBy||'',testedOn:c.testedOn||'',edited:!!c.testedBy});});
   const suites=Object.keys(sm).map(name=>({name,rows:sm[name]}));
   bugsArr.sort((a,b)=>(a.order||0)-(b.order||0));
   const bm={}; bugsArr.forEach(b=>{const d=b.data||{};(bm[b.list]=bm[b.list]||[]).push(d);});
@@ -480,7 +481,7 @@ async function doImport(file){
     let n=0, batch=fbDb.batch(), ops=0, order=0;
     const commit=async()=>{ if(ops){await batch.commit(); batch=fbDb.batch(); ops=0;} };
     for(const s of m.suites){ for(const r of s.rows){
-      batch.set(fbDb.collection('cases').doc(sid(s.name+'__'+r.id)),{suite:s.name,id:r.id,category:r.category||'',title:r.title||'',type:r.type||'',priority:r.priority||'',result:r.resultRaw||'',remarks:r.remarks||'',testedBy:r.testedBy||'',testedOn:r.testedOn||'',order:order++},{merge:true});
+      batch.set(fbDb.collection('cases').doc(sid(s.name+'__'+r.id)),{suite:s.name,id:r.id,category:r.category||'',title:r.title||'',steps:r.steps||'',type:r.type||'',priority:r.priority||'',result:r.resultRaw||'',remarks:r.remarks||'',testedBy:r.testedBy||'',testedOn:r.testedOn||'',order:order++},{merge:true});
       ops++;n++; if(ops>=450){$('#importStatus').textContent='Writing… '+n;await commit();}
     }}
     order=0;
@@ -633,11 +634,11 @@ function parseWorkbook(wb){
       const tr=find(/test result/);
       const col={id:Math.max(0,find(ID_RE)),cat:find(/category/),
         title:find(/title|scenario/),pri:find(/priority/),res:tr>=0?tr:find(RES_RE),
-        rem:find(/remark|actual/),type:find(/test type/),
+        rem:find(/remark|actual/),type:find(/test type/),steps:find(/test steps|^steps?$/),
         by:find(/tested by|executed by/),on:find(/tested on|test date|executed on/)};
       const rows=[];
       for(let i=hdrIdx+1;i<aoa.length;i++){const r=aoa[i];const id=norm(r[col.id]);if(!id)continue;
-        rows.push({_r:i,id,category:norm(r[col.cat]),title:norm(r[col.title]),priority:norm(r[col.pri]),
+        rows.push({_r:i,id,category:norm(r[col.cat]),title:norm(r[col.title]),steps:col.steps>=0?norm(r[col.steps]):'',priority:norm(r[col.pri]),
           resultRaw:norm(r[col.res]),result:normResult(r[col.res]),remarks:norm(r[col.rem]),type:norm(r[col.type]),
           testedBy:col.by>=0?norm(r[col.by]):'',testedOn:col.on>=0?norm(r[col.on]):'',edited:false});}
       if(rows.length)suites.push({name:name.trim(),sheet:name,rows,hdrIdx,col,width:hdr.length});
@@ -757,7 +758,7 @@ function fillGroupSel(sel,names,noun,cur){
 }
 let caseFilter={group:'__all',sheet:'__all',q:'',r:'all',type:'__all'};
 let caseSort={col:null,dir:1};
-const CASE_GET={id:r=>(r.id||'').toLowerCase(),suite:r=>(r.suite||'').toLowerCase(),title:r=>(r.title||'').toLowerCase(),
+const CASE_GET={id:r=>(r.id||'').toLowerCase(),suite:r=>(r.suite||'').toLowerCase(),title:r=>(r.title||'').toLowerCase(),steps:r=>(r.steps||'').toLowerCase(),
   type:r=>(r.type||'').toLowerCase(),result:r=>R_ORDER.indexOf(r.result),by:r=>(r.testedBy||'').toLowerCase()};
 function renderCases(){
   const gSel=$('#caseGroup');
@@ -778,19 +779,19 @@ function renderCases(){
   if(caseFilter.r!=='all')rows=rows.filter(r=>r.result===caseFilter.r);
   if(caseFilter.type!=='__all')rows=rows.filter(r=>(r.type||'')===caseFilter.type);
   if(caseFilter.q){const q=caseFilter.q.toLowerCase();
-    rows=rows.filter(r=>(r.id+' '+r.title+' '+r.category+' '+r.remarks+' '+r.suite).toLowerCase().includes(q));}
+    rows=rows.filter(r=>(r.id+' '+r.title+' '+(r.steps||'')+' '+r.category+' '+r.remarks+' '+r.suite).toLowerCase().includes(q));}
   if(caseSort.col&&CASE_GET[caseSort.col]){const g=CASE_GET[caseSort.col];
     rows=rows.slice().sort((a,b)=>{const x=g(a),y=g(b);return x<y?-caseSort.dir:x>y?caseSort.dir:0;});}
-  $('#caseCount').textContent=`${rows.length} case${rows.length!==1?'s':''} shown · click a Result to set it (your name is stamped automatically)`+(MODEL.wb?' · ✏️ or double-click Title, Type or Remarks to edit':'');
+  $('#caseCount').textContent=`${rows.length} case${rows.length!==1?'s':''} shown · click a Result to set it (your name is stamped automatically)`+(MODEL.wb?' · ✏️ or double-click Title, Steps, Type or Remarks to edit':'');
   const t=$('#caseTable');
-  const cols=[['id','ID'],['suite','Suite'],['title','Title'],['type','Type'],['result','Result'],['by','Tested By']];
+  const cols=[['id','ID'],['suite','Suite'],['title','Title'],['steps','Steps'],['type','Type'],['result','Result'],['by','Tested By']];
   t.innerHTML='<thead><tr>'+cols.map(([k,l])=>`<th class="sortable" data-col="${k}">${l}${caseSort.col===k?` <span class="arr">${caseSort.dir>0?'▲':'▼'}</span>`:''}</th>`).join('')+'<th>Remarks</th></tr></thead>';
   const tb=el('tbody');
   rows.forEach(r=>{
     const tr=el('tr',r.edited?{class:'edited'}:{});
     const opts=['Pass','Fail','Blocked','NT','Blank'].map(o=>`<option value="${o}" ${r.result===o?'selected':''}>${o==='NT'?'Not Tested':o==='Blank'?'—':o}</option>`).join('');
     const ed=(f,cls,inner)=>MODEL.wb?`<td class="ed ${cls}" data-f="${f}" data-si="${r._si}" data-r="${r._r}">${inner}<button type="button" class="cell-edit" title="Edit">✏️</button></td>`:`<td class="${cls}">${inner}</td>`;
-    tr.innerHTML=`<td class="id">${esc(r.id)}</td><td>${esc(r.suite)}</td>`+ed('title','',`<span class="ev">${esc(r.title)}</span>`)+ed('type','',`<span class="ev${r.type?' tag':''}">${esc(r.type)}</span>`)+
+    tr.innerHTML=`<td class="id">${esc(r.id)}</td><td>${esc(r.suite)}</td>`+ed('title','',`<span class="ev">${esc(r.title)}</span>`)+ed('steps','steps',`<span class="ev">${esc(r.steps||'')}</span>`)+ed('type','',`<span class="ev${r.type?' tag':''}">${esc(r.type)}</span>`)+
       `<td><select class="res-edit b-${r.result}" data-id="${esc(r.id)}">${opts}</select></td>`+
       `<td class="by">${esc(r.testedBy||'')}${r.testedOn?'<br>'+esc(r.testedOn):''}</td>`+
       ed('remarks','rem',`<span class="ev">${esc(r.remarks)}</span>`);
@@ -801,7 +802,7 @@ function renderCases(){
   t.querySelectorAll('th.sortable').forEach(th=>th.onclick=()=>{const c=th.dataset.col;
     if(caseSort.col===c)caseSort.dir*=-1;else{caseSort.col=c;caseSort.dir=1;}renderCases();});
 }
-const CASE_FIELD={title:{col:'title',hdr:'Title'},type:{col:'type',hdr:'Test Type'},remarks:{col:'rem',hdr:'Remarks'}};
+const CASE_FIELD={title:{col:'title',hdr:'Title'},steps:{col:'steps',hdr:'Test Steps'},type:{col:'type',hdr:'Test Type'},remarks:{col:'rem',hdr:'Remarks'}};
 function caseEditStart(td){
   if(td.classList.contains('editing'))return;
   const sp=td.querySelector('.ev');td.classList.add('editing');sp.classList.remove('tag');
@@ -817,7 +818,7 @@ function caseEditEnd(td,save){
   if(!save||nv===sp.dataset.old)return;
   const s=MODEL.suites[+td.dataset.si],row=s&&s.rows.find(x=>x._r===+td.dataset.r),F=CASE_FIELD[td.dataset.f];
   if(!row||!F)return;
-  const w=[];let c=s.col[F.col];
+  const w=[];let c=s.col[F.col];if(c==null)c=-1;
   if(c<0){c=s.width++;s.col[F.col]=c;w.push({r:s.hdrIdx,c,v:F.hdr});} // column didn't exist yet: create its header
   w.push({r:row._r,c,v:nv});row[td.dataset.f]=nv;
   td.classList.remove('saved','err');td.classList.add('saving');
